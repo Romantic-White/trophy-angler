@@ -756,28 +756,31 @@ export class FishingCanvas {
     ctx.save();
     ctx.translate(Math.round(opt.x), Math.round(opt.y));
     ctx.scale(opt.dir, opt.flattenY);
-    ctx.globalAlpha = Math.max(0.15, Math.min(1, opt.alphaScale));
+    ctx.globalAlpha = Math.max(0.12, Math.min(0.75, opt.alphaScale * 0.72));
+    // Soft underwater depth diffusion so submerged shadows blend organically into the sea
+    ctx.filter = 'blur(2.5px)';
 
     // Multiply blend sinks shadow naturally into water depth color
     ctx.globalCompositeOperation = 'multiply';
 
     // Outer water-diffused soft penumbra
     ctx.fillStyle = opt.softColor;
-    traceBody(1.18);
+    traceBody(1.22);
     ctx.fill();
 
     // Inner core submerged shadow
     ctx.fillStyle = opt.multiplyColor;
-    traceBody(1.0);
+    traceBody(0.98);
     ctx.fill();
 
     // Restrained underwater bioluminescent / gold pulse for rare shadows
     if (opt.submergedGlow) {
       ctx.globalCompositeOperation = 'screen';
       ctx.fillStyle = opt.submergedGlow;
-      traceBody(0.86);
+      traceBody(0.84);
       ctx.fill();
     }
+    ctx.filter = 'none';
 
     ctx.restore();
   }
@@ -852,23 +855,17 @@ export class FishingCanvas {
       ctx.restore();
     }
 
-    // 5. Fighting water churn vortex on surface above submerged fish
+    // 5. Fighting water churn vortex on surface above submerged fish (natural white sea-foam only)
     if (snap.phase === 'fighting' && snap.fight) {
       const f = snap.fight;
       const pt = this.mapWaterPoint(f.fishX, f.fishY);
-      const rx = (34 + Math.sin(this.time * 18) * 6) * (0.68 + pt.depth * 0.45);
+      const rx = (28 + Math.sin(this.time * 16) * 5) * (0.68 + pt.depth * 0.42);
       const ry = rx * 0.34;
       ctx.save();
-      ctx.strokeStyle = f.furyBurstTimer > 0 ? 'rgba(255, 224, 92, 0.78)' : 'rgba(230, 248, 255, 0.65)';
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = f.furyBurstTimer > 0 ? 'rgba(255, 224, 112, 0.72)' : 'rgba(235, 248, 255, 0.52)';
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.ellipse(pt.x, pt.y, rx, ry, 0, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.strokeStyle = `${RARITIES[f.rarity].color}88`;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.ellipse(pt.x, pt.y, rx * 1.24, ry * 1.24, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -1081,53 +1078,45 @@ export class FishingCanvas {
 
         const flipX = f.fishX > 0.52;
 
-        // Pass A1: Physically aligned vertical mirror reflection & white splash ring directly beneath airborne fish
+        // Pass A1: Clean, physically aligned cast drop-shadow & splash ring directly at (fishX, waterlineY) beneath the airborne fish
         if (isLeaping || isFury) {
           const airHeight = Math.max(0, waterlineY - centerY);
-          const heightFade = Math.max(0, 1 - airHeight / (spriteH * 1.18));
+          const heightFade = Math.max(0, 1 - airHeight / (spriteH * 1.35));
 
           ctx.save();
           this.buildWaterClipPath(ctx, snap.seaId, bg);
           ctx.clip();
-          ctx.beginPath();
-          ctx.rect(entryPt.x - spriteW, waterlineY, spriteW * 2, spriteH * 1.1);
-          ctx.clip();
 
-          // Perspective-compressed white splash ring at exact entry point (fishX, waterlineY)
-          const ringRx = (28 + (1 - heightFade) * 24) * persp;
+          // Soft foreshortened surface shadow directly vertically beneath the leaping fish
+          if (heightFade > 0.05) {
+            const shRx = spriteW * (0.34 + heightFade * 0.14);
+            const shRy = shRx * 0.3;
+            const shGrad = ctx.createRadialGradient(
+              entryPt.x,
+              waterlineY + 2,
+              shRx * 0.15,
+              entryPt.x,
+              waterlineY + 2,
+              shRx
+            );
+            shGrad.addColorStop(0, `rgba(4, 18, 32, ${(0.34 * heightFade).toFixed(3)})`);
+            shGrad.addColorStop(0.7, `rgba(6, 26, 44, ${(0.14 * heightFade).toFixed(3)})`);
+            shGrad.addColorStop(1, 'rgba(6, 26, 44, 0)');
+            ctx.fillStyle = shGrad;
+            ctx.beginPath();
+            ctx.ellipse(entryPt.x, waterlineY + 2, shRx, shRy, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Clean white splash foam ring at exact breach point (fishX, waterlineY)
+          const ringRx = (26 + (1 - heightFade) * 20) * persp;
           const ringRy = ringRx * 0.34;
           ctx.strokeStyle = pal.foamColor;
-          ctx.globalAlpha = 0.35 + heightFade * 0.48;
-          ctx.lineWidth = 2.5;
+          ctx.globalAlpha = 0.28 + heightFade * 0.44;
+          ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.ellipse(entryPt.x, waterlineY + 2, ringRx, ringRy, 0, 0, Math.PI * 2);
           ctx.stroke();
-
-          // Vertical mirror reflection (scaleY = -0.32), fading smoothly as fish rises higher
-          if (heightFade > 0.04) {
-            ctx.save();
-            ctx.translate(entryPt.x, waterlineY);
-            ctx.scale(1, -0.32);
-            // Mirror vertical offset around waterlineY -> fish at (centerY - waterlineY) reflects below waterline
-            const mirroredLocalY = centerY - waterlineY;
-            drawFishSpriteOnCanvas(ctx, f.species.id, 0, mirroredLocalY, spriteW, spriteH, {
-              isShiny: f.isShiny,
-              flipX,
-              rotation: rot,
-              alpha: 0.36 * heightFade
-            });
-            ctx.restore();
-
-            // Subtle horizontal ripple breaks across the mirror reflection
-            ctx.fillStyle = pal.refractTint;
-            ctx.globalAlpha = 0.28 * heightFade;
-            for (let k = 0; k < 4; k++) {
-              const ry = waterlineY + 5 + k * 7;
-              const rw = spriteW * (0.68 - k * 0.12);
-              const shift = Math.sin(this.time * 9 + k * 1.7) * 5;
-              ctx.fillRect(Math.round(entryPt.x - rw / 2 + shift), Math.round(ry), Math.round(rw), 2);
-            }
-          }
           ctx.restore();
         }
 

@@ -4,6 +4,7 @@ import {
   AUTHOR_SIGNATURE,
   BAIT_MAP,
   FISH_GRADES,
+  FISH_MAP,
   FISHING_STYLE_META,
   PITY_MAX,
   SEA_MAP
@@ -82,6 +83,8 @@ let workshopTab: 'loadout' | 'chests' | 'supplies' = 'loadout';
 let workshopSlot: 'rod' | 'reel' | 'line' | 'charm' = 'rod';
 
 let pendingAppraisal: { record: CatchRecord; bonusChest: ChestTier | null } | null = null;
+let appraisalOpenedAt = 0;
+let lastCaughtRecord: CatchRecord | null = null;
 let appraisalAutoCloseTimer: number | null = null;
 let appraisalAutoCloseSec: number | null = null;
 let pendingChestResult: { tier: ChestTier; rewards: ChestReward[] } | null = null;
@@ -162,6 +165,8 @@ const ctrl = new GameController(initialSave, fishingCanvas, {
   onToast: showToast,
   onCatchAppraisal: (record, bonusChest) => {
     pendingAppraisal = { record, bonusChest };
+    lastCaughtRecord = record;
+    appraisalOpenedAt = performance.now();
     activeModal = 'appraisal';
     appraisalAutoCloseSec = ctrl.state.autoFishing ? 4 : null;
     renderHud();
@@ -321,11 +326,21 @@ function renderSideRail(): void {
   sideRailEl.style.display = hideRailForFight ? 'none' : 'flex';
 
   if (sideRailCollapsed) {
+    const recentName = lastCaughtRecord
+      ? escapeHtml(FISH_MAP[lastCaughtRecord.fishId]?.name ?? lastCaughtRecord.fishId)
+      : '';
+    const recentHtml = lastCaughtRecord
+      ? `<button class="last-catch-pill" data-action="reopen-last-catch" style="border-color:${FISH_GRADES[lastCaughtRecord.grade].color}88;">
+          <span class="lc-grade" style="color:${FISH_GRADES[lastCaughtRecord.grade].color};">${lastCaughtRecord.grade}</span>
+          <span>最近：${recentName} ${lastCaughtRecord.weightKg}kg</span>
+        </button>`
+      : '';
     sideRailEl.innerHTML = `
       <div class="collapsed-rail-row">
         <button class="rate-capsule-btn" data-action="toggle-rail">
           <span>📊 掉率与保底 ▾</span>
         </button>
+        ${recentHtml}
         ${buffs
           .map(
             (b) =>
@@ -664,6 +679,8 @@ root.addEventListener('click', (e) => {
   if (!target) return;
 
   if (target.dataset.closeModal === '1') {
+    // NEVER dismiss catch appraisal by frantic clicking on the backdrop while reeling!
+    if (activeModal === 'appraisal') return;
     if (e.target === target) {
       closeModal();
     }
@@ -673,7 +690,25 @@ root.addEventListener('click', (e) => {
   const action = target.dataset.action;
   if (!action) return;
 
+  // 700ms input grace lockout on newly popped catch appraisal to prevent frantic reel clicks from closing it
+  if (
+    activeModal === 'appraisal' &&
+    performance.now() - appraisalOpenedAt < 700 &&
+    (action === 'close-modal' || action === 'appraisal-livewell' || action === 'appraisal-sell')
+  ) {
+    return;
+  }
+
   switch (action) {
+    case 'reopen-last-catch':
+      if (lastCaughtRecord) {
+        pendingAppraisal = { record: lastCaughtRecord, bonusChest: null };
+        appraisalOpenedAt = performance.now();
+        appraisalAutoCloseSec = null;
+        activeModal = 'appraisal';
+        renderModal(false);
+      }
+      break;
     case 'close-modal':
       closeModal();
       break;
