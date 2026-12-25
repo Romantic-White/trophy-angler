@@ -1,6 +1,7 @@
 import {
   APP_VERSION,
   BAIT_MAP,
+  CHARM_MAP,
   CHUM_MAP,
   FISH_GRADES,
   FISH_MAP,
@@ -13,6 +14,7 @@ import {
 } from '../data/gameData';
 import {
   BaitId,
+  CharmTierId,
   ChestTier,
   ChumId,
   FishGrade,
@@ -95,6 +97,7 @@ export function createInitialSave(): SaveState {
       equippedRod: 'bamboo',
       equippedReel: 'wood_reel',
       equippedLine: 'nylon',
+      equippedCharm: 'reed_float',
       rods: {
         bamboo: 1,
         carbon: 0,
@@ -115,6 +118,12 @@ export function createInitialSave(): SaveState {
         fluoro: 0,
         kevlar: 0,
         starthread: 0
+      },
+      charms: {
+        reed_float: 1,
+        lume_float: 0,
+        lucky_bell: 0,
+        star_pendant: 0
       }
     },
     livewell: createEmptyLivewell(),
@@ -193,6 +202,15 @@ export function normalizeSave(raw: unknown): SaveState | null {
   }
   if (lines.nylon < 1) lines.nylon = 1;
 
+  const charms = { ...base.gear.charms };
+  if (gearObj.charms && typeof gearObj.charms === 'object') {
+    for (const k of Object.keys(charms) as CharmTierId[]) {
+      const v = (gearObj.charms as Record<string, unknown>)[k];
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) charms[k] = Math.floor(v);
+    }
+  }
+  if (charms.reed_float < 1) charms.reed_float = 1;
+
   const equippedRod =
     typeof gearObj.equippedRod === 'string' &&
     gearObj.equippedRod in ROD_MAP &&
@@ -213,6 +231,13 @@ export function normalizeSave(raw: unknown): SaveState | null {
     lines[gearObj.equippedLine as LineTierId] > 0
       ? (gearObj.equippedLine as LineTierId)
       : 'nylon';
+
+  const equippedCharm =
+    typeof gearObj.equippedCharm === 'string' &&
+    gearObj.equippedCharm in CHARM_MAP &&
+    charms[gearObj.equippedCharm as CharmTierId] > 0
+      ? (gearObj.equippedCharm as CharmTierId)
+      : 'reed_float';
 
   const unlockedSeas: SeaId[] = Array.isArray(obj.unlockedSeas)
     ? Array.from(
@@ -414,9 +439,11 @@ export function normalizeSave(raw: unknown): SaveState | null {
       equippedRod,
       equippedReel,
       equippedLine,
+      equippedCharm,
       rods,
       reels,
-      lines
+      lines,
+      charms
     },
     livewell,
     starVault,
@@ -562,12 +589,15 @@ export function computeGearPower(state: SaveState): number {
   const rod = ROD_MAP[state.gear.equippedRod];
   const reel = REEL_MAP[state.gear.equippedReel];
   const line = LINE_MAP[state.gear.equippedLine];
+  const charm = CHARM_MAP[state.gear.equippedCharm] || CHARM_MAP.reed_float;
   const rodLv = Math.max(1, state.gear.rods[state.gear.equippedRod] || 1);
   const reelLv = Math.max(1, state.gear.reels[state.gear.equippedReel] || 1);
   const lineLv = Math.max(1, state.gear.lines[state.gear.equippedLine] || 1);
+  const charmLv = Math.max(1, state.gear.charms?.[state.gear.equippedCharm] || 1);
 
   const rodP = Math.round(rod.power * (1 + (rodLv - 1) * 0.22));
   const reelP = Math.round(reel.power * (1 + (reelLv - 1) * 0.2));
   const lineP = Math.round(line.power * (1 + (lineLv - 1) * 0.18));
-  return rodP + reelP + lineP;
+  const charmP = Math.round(charm.power * (1 + (charmLv - 1) * 0.18));
+  return rodP + reelP + lineP + charmP;
 }

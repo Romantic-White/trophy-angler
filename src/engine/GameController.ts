@@ -1,5 +1,7 @@
 import {
   BAIT_MAP,
+  CHARM_MAP,
+  CHARMS,
   CHEST_MAP,
   CHUM_MAP,
   CROWN_ORDER,
@@ -25,6 +27,7 @@ import {
   ActiveFishFight,
   BaitId,
   CatchRecord,
+  CharmTierId,
   ChestReward,
   ChestTier,
   ChumId,
@@ -291,28 +294,62 @@ export class GameController {
     const rod = ROD_MAP[this.state.gear.equippedRod];
     const reel = REEL_MAP[this.state.gear.equippedReel];
     const line = LINE_MAP[this.state.gear.equippedLine];
+    const charm = CHARM_MAP[this.state.gear.equippedCharm] || CHARM_MAP.reed_float;
     const rodLv = Math.max(1, this.state.gear.rods[this.state.gear.equippedRod] || 1);
     const reelLv = Math.max(1, this.state.gear.reels[this.state.gear.equippedReel] || 1);
     const lineLv = Math.max(1, this.state.gear.lines[this.state.gear.equippedLine] || 1);
+    const charmLv = Math.max(1, this.state.gear.charms?.[this.state.gear.equippedCharm] || 1);
 
     const power = computeGearPower(this.state);
     const tensionBonus =
       rod.tensionBonus +
       reel.tensionBonus +
       line.tensionBonus +
+      charm.tensionBonus +
       (rodLv - 1) * 1.4 +
-      (lineLv - 1) * 1.8;
+      (lineLv - 1) * 1.8 +
+      (charmLv - 1) * 0.8;
     const reelSpeed =
       rod.reelSpeedBonus *
       reel.reelSpeedBonus *
       line.reelSpeedBonus *
+      charm.reelSpeedBonus *
       (1 + (rodLv - 1) * 0.08 + (reelLv - 1) * 0.09);
     const rarityLuck =
-      rod.rarityLuck * reel.rarityLuck * line.rarityLuck * (1 + (rodLv - 1) * 0.04);
+      rod.rarityLuck *
+      reel.rarityLuck *
+      line.rarityLuck *
+      charm.rarityLuck *
+      (1 + (rodLv - 1) * 0.04 + (charmLv - 1) * 0.03);
     const furyGain =
-      rod.furyGainBonus * reel.furyGainBonus * line.furyGainBonus * (1 + (reelLv - 1) * 0.05);
+      rod.furyGainBonus *
+      reel.furyGainBonus *
+      line.furyGainBonus *
+      charm.furyGainBonus *
+      (1 + (reelLv - 1) * 0.05);
 
-    return { power, tensionBonus, reelSpeed, rarityLuck, furyGain };
+    const lureBonus = (rod.lureBonus || 0) + (reel.lureBonus || 0) + (line.lureBonus || 0) + (charm.lureBonus || 0);
+    const deepBonus = (rod.deepBonus || 0) + (reel.deepBonus || 0) + (line.deepBonus || 0) + (charm.deepBonus || 0);
+    const coinBonus = (rod.coinBonus || 0) + (reel.coinBonus || 0) + (line.coinBonus || 0) + (charm.coinBonus || 0);
+    const starShinyBonus =
+      (rod.starShinyBonus || 0) +
+      (reel.starShinyBonus || 0) +
+      (line.starShinyBonus || 0) +
+      (charm.starShinyBonus || 0);
+    const perfectHookBonus = charm.perfectHookBonus || 0;
+
+    return {
+      power,
+      tensionBonus,
+      reelSpeed,
+      rarityLuck,
+      furyGain,
+      lureBonus,
+      deepBonus,
+      coinBonus,
+      starShinyBonus,
+      perfectHookBonus
+    };
   }
 
   /**
@@ -348,6 +385,7 @@ export class GameController {
     const starBase =
       2.4 *
       Math.pow(stats.rarityLuck, 0.5) *
+      (1 + stats.starShinyBonus) *
       (bait.shinyBonus > 1 ? 1 + (bait.shinyBonus - 1) * 0.6 : 1) *
       (chum ? Math.max(1, chum.shinyCrownMult * 0.7) : 1) *
       (weather ? weather.cfg.starFishMult : 1) *
@@ -574,7 +612,7 @@ export class GameController {
 
     soundEngine.playFuryBurst();
     this.canvas.spawnFuryLightning(f.fishX, f.fishY);
-    this.showBanner('🔥 爆气狂拉 · 金雷暴击！', '#ffe066');
+    this.showBanner('🔥 爆气发力！', '#ffe066');
     this.events.onStateChange();
 
     if (f.stamina <= 0) {
@@ -806,10 +844,14 @@ export class GameController {
       const rIdx = RARITY_ORDER.indexOf(sp.baseRarity);
 
       if (this.state.currentStyle === 'lure' && sp.isPredator) {
-        w *= 1.9 + this.lureCombo * 0.22;
+        w *= (1.9 + this.lureCombo * 0.22) * (1 + stats.lureBonus);
+      } else if (sp.isPredator && stats.lureBonus > 0) {
+        w *= 1 + stats.lureBonus * 0.5;
       }
       if (this.state.currentStyle === 'bottom' && sp.isDeepSea) {
-        w *= 2.25;
+        w *= 2.25 * (1 + stats.deepBonus);
+      } else if (sp.isDeepSea && stats.deepBonus > 0) {
+        w *= 1 + stats.deepBonus * 0.6;
       }
       if (sp.preferredStyle === this.state.currentStyle) {
         w *= 1.35;
@@ -860,8 +902,9 @@ export class GameController {
 
     const baseShinyChance = 0.055;
     const shinyChance = Math.min(
-      0.48,
+      0.52,
       baseShinyChance *
+        (1 + stats.starShinyBonus) *
         bait.shinyBonus *
         (chum ? chum.shinyCrownMult : 1) *
         (this.isPotionActive('luck_potion') ? 1.45 : 1) *
@@ -920,16 +963,17 @@ export class GameController {
       (68 + chosen.fightPower * 42 * RARITIES[rarity].staminaMult) / Math.pow(powerRatio, 0.42)
     );
     maxStamina = Math.max(55, Math.min(340, maxStamina));
+    const hookCut = 0.25 + stats.perfectHookBonus;
     const initialStamina =
       perfectHook && this.state.currentStyle === 'float'
-        ? Math.round(maxStamina * 0.75)
+        ? Math.round(maxStamina * Math.max(0.55, 1 - hookCut))
         : maxStamina;
 
-    const sweetHalf = Math.min(27, 15 + stats.tensionBonus * 0.32);
+    const sweetHalf = Math.min(28, 15 + stats.tensionBonus * 0.32);
     const sweetCenter = 54;
 
     let isTreasureChest: ChestTier | null = null;
-    const chestChance = this.state.currentStyle === 'bottom' ? 0.3 : 0.12;
+    const chestChance = (this.state.currentStyle === 'bottom' ? 0.3 : 0.12) * (1 + stats.deepBonus);
     if (pityChest || Math.random() < chestChance) {
       if (rIdx >= 4 || grade === 'UR' || Math.random() < 0.14) isTreasureChest = 'legendary';
       else if (rIdx >= 2 || grade === 'SSR' || Math.random() < 0.42) isTreasureChest = 'gold';
@@ -979,6 +1023,7 @@ export class GameController {
     const gMeta = FISH_GRADES[grade];
     const weather = this.getActiveWeather();
     const weatherVal = weather ? weather.cfg.valueMult : 1;
+    const gearCoinMult = 1 + this.getGearStats().coinBonus;
 
     const crownMult =
       crown === 'SSS' ? 2.1 : crown === 'S+' ? 1.65 : crown === 'S' ? 1.35 : crown === 'A' ? 1.15 : 1;
@@ -992,6 +1037,7 @@ export class GameController {
         crownMult *
         shinyMult *
         weatherVal *
+        gearCoinMult *
         (0.75 + Math.min(2.0, weightRatio * 0.22)) *
         (0.85 + sea.rewardMult * 0.15)
     );
@@ -1177,7 +1223,8 @@ export class GameController {
         this.attemptHookSet(false);
       } else if (this.biteTimer <= 0) {
         soundEngine.playFail();
-        this.showBanner('鱼儿松口跑掉了…', '#ff7b8a');
+        this.showBanner('鱼儿松口游走了，再试一杆', '#ffd0a6');
+        this.events.onToast('鱼儿松口游走了，下次浮漂下沉时轻点提竿即可。', 'info');
         this.resetToIdle();
         this.rollTargetRing();
         this.events.onStateChange();
@@ -1291,11 +1338,14 @@ export class GameController {
     }
 
     if (f.breakProgress >= 100 || f.escapeProgress >= 100) {
-      const reason = f.breakProgress >= 100 ? '鱼线过载崩断！松手卸力稳住张力！' : '鱼线过松脱钩跑鱼了！';
+      const overTension = f.breakProgress >= 100;
+      const reason = overTension
+        ? '鱼线拉力过高，稍松手稳住即可'
+        : '鱼儿挣脱游走了，再抛一杆试试';
       soundEngine.playFail();
-      this.canvas.triggerShake(10, 0.3);
-      this.showBanner(f.breakProgress >= 100 ? '💥 爆线跑鱼！' : '💨 脱钩逃逸！', '#ff5964');
-      this.events.onToast(reason, 'danger');
+      this.canvas.triggerShake(8, 0.25);
+      this.showBanner(overTension ? '拉力偏高，稍松手稳住即可' : '鱼儿游走了，再试一杆', '#ffd0a6');
+      this.events.onToast(reason, 'info');
       this.resetToIdle();
       this.rollTargetRing();
       this.autoCooldown = 1.4;
@@ -1445,8 +1495,8 @@ export class GameController {
     this.state.totalCoinsEarned += val;
     this.state.livewell = createEmptyLivewell();
     soundEngine.playChestOpen();
-    this.showBanner(`💰 收杆爆护入账 +${val.toLocaleString()}！`, '#ffe066');
-    this.events.onToast(`收杆结算成功！共售出 ${cnt} 条渔获，入账 +${val.toLocaleString()} 渔币！`, 'epic');
+    this.showBanner(`💰 收杆结算 +${val.toLocaleString()} 渔币`, '#ffe066');
+    this.events.onToast(`收杆结算完成，共售出 ${cnt} 条渔获，入账 +${val.toLocaleString()} 渔币。`, 'gold');
     this.saveAndNotify();
     return val;
   }
@@ -1471,7 +1521,7 @@ export class GameController {
       record.sold = true;
       this.state.coins += bounty;
       this.state.totalCoinsEarned += bounty;
-      this.events.onToast(`已挂上黑金标本墙！额外获颁鉴证奖金 +${bounty} 渔币`, 'epic');
+      this.events.onToast(`已挂上标本墙，获赠收藏奖励 +${bounty} 渔币。`, 'gold');
     } else {
       this.events.onToast('已荣登黑金标本墙！', 'epic');
     }
@@ -1515,24 +1565,28 @@ export class GameController {
     this.saveAndNotify();
   }
 
-  public getGearUpgradeCost(slot: 'rod' | 'reel' | 'line', id: string): number {
+  public getGearUpgradeCost(slot: 'rod' | 'reel' | 'line' | 'charm', id: string): number {
     const cfg =
       slot === 'rod'
         ? ROD_MAP[id as RodTierId]
         : slot === 'reel'
           ? REEL_MAP[id as ReelTierId]
-          : LINE_MAP[id as LineTierId];
+          : slot === 'line'
+            ? LINE_MAP[id as LineTierId]
+            : CHARM_MAP[id as CharmTierId];
     const lv =
       slot === 'rod'
         ? this.state.gear.rods[id as RodTierId]
         : slot === 'reel'
           ? this.state.gear.reels[id as ReelTierId]
-          : this.state.gear.lines[id as LineTierId];
+          : slot === 'line'
+            ? this.state.gear.lines[id as LineTierId]
+            : this.state.gear.charms[id as CharmTierId];
     if (lv <= 0) return cfg.unlockCoins;
     return Math.round(cfg.upgradeCostBase * Math.pow(1.42, lv - 1));
   }
 
-  public unlockOrUpgradeGear(slot: 'rod' | 'reel' | 'line', id: string): void {
+  public unlockOrUpgradeGear(slot: 'rod' | 'reel' | 'line' | 'charm', id: string): void {
     const cost = this.getGearUpgradeCost(slot, id);
     if (this.state.coins < cost) {
       this.events.onToast(`渔币不足（需要 ${cost.toLocaleString()} 渔币）。`, 'danger');
@@ -1547,9 +1601,9 @@ export class GameController {
       if (wasLocked) this.state.gear.equippedRod = rid;
       this.events.onToast(
         wasLocked
-          ? `锻造解锁「${ROD_MAP[rid].name}」并已自动持竿出战！`
-          : `「${ROD_MAP[rid].name}」强化至 Lv.${this.state.gear.rods[rid]}！`,
-        'epic'
+          ? `已解锁「${ROD_MAP[rid].name}」并已装备持竿。`
+          : `「${ROD_MAP[rid].name}」强化至 Lv.${this.state.gear.rods[rid]}。`,
+        'gold'
       );
     } else if (slot === 'reel') {
       const rid = id as ReelTierId;
@@ -1558,19 +1612,30 @@ export class GameController {
       if (wasLocked) this.state.gear.equippedReel = rid;
       this.events.onToast(
         wasLocked
-          ? `解锁「${REEL_MAP[rid].name}」并已自动装配！`
-          : `「${REEL_MAP[rid].name}」强化至 Lv.${this.state.gear.reels[rid]}！`,
+          ? `已解锁「${REEL_MAP[rid].name}」并已装配。`
+          : `「${REEL_MAP[rid].name}」强化至 Lv.${this.state.gear.reels[rid]}。`,
         'gold'
       );
-    } else {
+    } else if (slot === 'line') {
       const lid = id as LineTierId;
       const wasLocked = this.state.gear.lines[lid] <= 0;
       this.state.gear.lines[lid] = (this.state.gear.lines[lid] || 0) + 1;
       if (wasLocked) this.state.gear.equippedLine = lid;
       this.events.onToast(
         wasLocked
-          ? `解锁「${LINE_MAP[lid].name}」并已自动上槽！`
-          : `「${LINE_MAP[lid].name}」强化至 Lv.${this.state.gear.lines[lid]}！`,
+          ? `已解锁「${LINE_MAP[lid].name}」并已上槽。`
+          : `「${LINE_MAP[lid].name}」强化至 Lv.${this.state.gear.lines[lid]}。`,
+        'gold'
+      );
+    } else {
+      const cid = id as CharmTierId;
+      const wasLocked = this.state.gear.charms[cid] <= 0;
+      this.state.gear.charms[cid] = (this.state.gear.charms[cid] || 0) + 1;
+      if (wasLocked) this.state.gear.equippedCharm = cid;
+      this.events.onToast(
+        wasLocked
+          ? `已解锁「${CHARM_MAP[cid].name}」并已佩戴。`
+          : `「${CHARM_MAP[cid].name}」强化至 Lv.${this.state.gear.charms[cid]}。`,
         'gold'
       );
     }
@@ -1579,13 +1644,15 @@ export class GameController {
     this.saveAndNotify();
   }
 
-  public equipGear(slot: 'rod' | 'reel' | 'line', id: string): void {
+  public equipGear(slot: 'rod' | 'reel' | 'line' | 'charm', id: string): void {
     if (slot === 'rod' && this.state.gear.rods[id as RodTierId] > 0) {
       this.state.gear.equippedRod = id as RodTierId;
     } else if (slot === 'reel' && this.state.gear.reels[id as ReelTierId] > 0) {
       this.state.gear.equippedReel = id as ReelTierId;
     } else if (slot === 'line' && this.state.gear.lines[id as LineTierId] > 0) {
       this.state.gear.equippedLine = id as LineTierId;
+    } else if (slot === 'charm' && this.state.gear.charms[id as CharmTierId] > 0) {
+      this.state.gear.equippedCharm = id as CharmTierId;
     } else {
       return;
     }
@@ -1623,8 +1690,8 @@ export class GameController {
 
     if (r < gearChance) {
       const slotRoll = Math.random();
-      const slot: 'rod' | 'reel' | 'line' =
-        slotRoll < 0.4 ? 'rod' : slotRoll < 0.7 ? 'reel' : 'line';
+      const slot: 'rod' | 'reel' | 'line' | 'charm' =
+        slotRoll < 0.34 ? 'rod' : slotRoll < 0.58 ? 'reel' : slotRoll < 0.82 ? 'line' : 'charm';
 
       let tierIdx = 1;
       const tr = Math.random();
@@ -1636,8 +1703,9 @@ export class GameController {
         tierIdx = tr < 0.14 ? 2 : tr < 0.7 ? 1 : 0;
       }
 
-      const pool = slot === 'rod' ? RODS : slot === 'reel' ? REELS : LINES;
-      const item = pool[tierIdx];
+      const pool = slot === 'rod' ? RODS : slot === 'reel' ? REELS : slot === 'line' ? LINES : CHARMS;
+      const safeTierIdx = Math.min(pool.length - 1, tierIdx);
+      const item = pool[safeTierIdx];
 
       let wasLocked = false;
       let newLv = 1;
@@ -1657,7 +1725,7 @@ export class GameController {
         if (wasLocked && REEL_MAP[rid].tier > REEL_MAP[this.state.gear.equippedReel].tier) {
           this.state.gear.equippedReel = rid;
         }
-      } else {
+      } else if (slot === 'line') {
         const lid = item.id as LineTierId;
         wasLocked = this.state.gear.lines[lid] <= 0;
         this.state.gear.lines[lid] = (this.state.gear.lines[lid] || 0) + 1;
@@ -1665,14 +1733,22 @@ export class GameController {
         if (wasLocked && LINE_MAP[lid].tier > LINE_MAP[this.state.gear.equippedLine].tier) {
           this.state.gear.equippedLine = lid;
         }
+      } else {
+        const cid = item.id as CharmTierId;
+        wasLocked = this.state.gear.charms[cid] <= 0;
+        this.state.gear.charms[cid] = (this.state.gear.charms[cid] || 0) + 1;
+        newLv = this.state.gear.charms[cid];
+        if (wasLocked && CHARM_MAP[cid].tier > CHARM_MAP[this.state.gear.equippedCharm].tier) {
+          this.state.gear.equippedCharm = cid;
+        }
       }
 
       const rarityMap: RarityId[] = ['uncommon', 'rare', 'epic', 'legendary', 'mythic'];
-      const rewRarity = rarityMap[tierIdx];
+      const rewRarity = rarityMap[Math.min(4, safeTierIdx)];
       return {
         kind: wasLocked ? 'gear_unlock' : 'gear_upgrade',
-        title: `${wasLocked ? '新解锁！' : '升阶突破！'}${item.name}`,
-        subtitle: wasLocked ? `已自动入库 · Lv.1（战力飙升）` : `强化至 Lv.${newLv}`,
+        title: `${wasLocked ? '解锁！' : '升阶！'}${item.name}`,
+        subtitle: wasLocked ? `已入库 · Lv.1（${item.perkTag}）` : `强化至 Lv.${newLv}`,
         rarity: rewRarity,
         accent: RARITIES[rewRarity].color
       };

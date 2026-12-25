@@ -145,6 +145,7 @@ export class FishingCanvas {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private bgImages = new Map<SeaId, HTMLImageElement>();
+  private rodImages = new Map<'bamboo' | 'carbon' | 'gilded' | 'abyssal', HTMLImageElement>();
   private particles: Particle[] = [];
   private ripples: Ripple[] = [];
   private ambient: AmbientSpec[] = [];
@@ -180,6 +181,11 @@ export class FishingCanvas {
       const img = new Image();
       img.src = SEA_MAP[id].bgAsset;
       this.bgImages.set(id, img);
+    });
+    (['bamboo', 'carbon', 'gilded', 'abyssal'] as const).forEach((rk) => {
+      const img = new Image();
+      img.src = `./assets/rods/${rk}.png`;
+      this.rodImages.set(rk, img);
     });
   }
 
@@ -634,29 +640,32 @@ export class FishingCanvas {
       });
     }
 
-    // Active Fighting Fish: Submerged large thrashing shadow!
+    // Active Fighting Fish: Submerged large thrashing shadow ONLY while submerged!
+    // When the fish leaps above waterline (jumpTimer > 0 or furyBurstTimer > 0),
+    // hide the independent submerged shadow to prevent misaligned double-shadows;
+    // Layer 3 draws the physically aligned mirror water reflection directly beneath the airborne fish.
     if (snap.phase === 'fighting' && snap.fight) {
       const f = snap.fight;
-      const pt = this.mapWaterPoint(f.fishX, f.fishY);
-      // Hide deep shadow slightly when fish is fully airborne at peak of jump
-      const jumpRatio = f.jumpTimer > 0 ? Math.sin((1 - f.jumpTimer / 0.75) * Math.PI) : 0;
-      const submergedAlpha = Math.max(0.28, 1 - jumpRatio * 0.65);
-      const dir = Math.cos(f.fishPullPhase * 0.85) >= 0 ? 1 : -1;
-      const fishLen = (72 + Math.min(48, f.species.fightPower * 12)) * (0.68 + pt.depth * 0.52);
+      const isAirborne = f.jumpTimer > 0 || f.furyBurstTimer > 0;
+      if (!isAirborne) {
+        const pt = this.mapWaterPoint(f.fishX, f.fishY);
+        const dir = Math.cos(f.fishPullPhase * 0.85) >= 0 ? 1 : -1;
+        const fishLen = (72 + Math.min(48, f.species.fightPower * 12)) * (0.68 + pt.depth * 0.52);
 
-      this.drawOrganicFishShadow(ctx, {
-        x: pt.x,
-        y: pt.y + 8, // Clearly below waterline!
-        length: fishLen,
-        flattenY: 0.48,
-        dir,
-        swimPhase: this.time * 13.5, // Thrashing rapidly!
-        tailAmp: 0.42,
-        multiplyColor: 'rgba(4, 24, 42, 0.48)',
-        softColor: 'rgba(8, 42, 68, 0.24)',
-        alphaScale: submergedAlpha,
-        submergedGlow: `${RARITIES[f.rarity].color}22`
-      });
+        this.drawOrganicFishShadow(ctx, {
+          x: pt.x,
+          y: pt.y + 8, // Clearly below waterline
+          length: fishLen,
+          flattenY: 0.48,
+          dir,
+          swimPhase: this.time * 13.5,
+          tailAmp: 0.42,
+          multiplyColor: 'rgba(4, 24, 42, 0.46)',
+          softColor: 'rgba(8, 42, 68, 0.22)',
+          alphaScale: 0.92,
+          submergedGlow: `${RARITIES[f.rarity].color}20`
+        });
+      }
     }
   }
 
@@ -1072,22 +1081,75 @@ export class FishingCanvas {
 
         const flipX = f.fishX > 0.52;
 
-        // Pass A: Submerged portion BELOW waterlineY (faded & tinted under water)
-        ctx.save();
-        this.buildWaterClipPath(ctx, snap.seaId, bg);
-        ctx.clip();
-        ctx.beginPath();
-        ctx.rect(entryPt.x - spriteW, waterlineY, spriteW * 2, spriteH * 1.5);
-        ctx.clip();
-        drawFishSpriteOnCanvas(ctx, f.species.id, entryPt.x, centerY, spriteW, spriteH, {
-          isShiny: f.isShiny,
-          flipX,
-          rotation: rot,
-          alpha: 0.26
-        });
-        ctx.fillStyle = pal.refractTint;
-        ctx.fillRect(entryPt.x - spriteW * 0.6, waterlineY, spriteW * 1.2, spriteH * 0.8);
-        ctx.restore();
+        // Pass A1: Physically aligned vertical mirror reflection & white splash ring directly beneath airborne fish
+        if (isLeaping || isFury) {
+          const airHeight = Math.max(0, waterlineY - centerY);
+          const heightFade = Math.max(0, 1 - airHeight / (spriteH * 1.18));
+
+          ctx.save();
+          this.buildWaterClipPath(ctx, snap.seaId, bg);
+          ctx.clip();
+          ctx.beginPath();
+          ctx.rect(entryPt.x - spriteW, waterlineY, spriteW * 2, spriteH * 1.1);
+          ctx.clip();
+
+          // Perspective-compressed white splash ring at exact entry point (fishX, waterlineY)
+          const ringRx = (28 + (1 - heightFade) * 24) * persp;
+          const ringRy = ringRx * 0.34;
+          ctx.strokeStyle = pal.foamColor;
+          ctx.globalAlpha = 0.35 + heightFade * 0.48;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.ellipse(entryPt.x, waterlineY + 2, ringRx, ringRy, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Vertical mirror reflection (scaleY = -0.32), fading smoothly as fish rises higher
+          if (heightFade > 0.04) {
+            ctx.save();
+            ctx.translate(entryPt.x, waterlineY);
+            ctx.scale(1, -0.32);
+            // Mirror vertical offset around waterlineY -> fish at (centerY - waterlineY) reflects below waterline
+            const mirroredLocalY = centerY - waterlineY;
+            drawFishSpriteOnCanvas(ctx, f.species.id, 0, mirroredLocalY, spriteW, spriteH, {
+              isShiny: f.isShiny,
+              flipX,
+              rotation: rot,
+              alpha: 0.36 * heightFade
+            });
+            ctx.restore();
+
+            // Subtle horizontal ripple breaks across the mirror reflection
+            ctx.fillStyle = pal.refractTint;
+            ctx.globalAlpha = 0.28 * heightFade;
+            for (let k = 0; k < 4; k++) {
+              const ry = waterlineY + 5 + k * 7;
+              const rw = spriteW * (0.68 - k * 0.12);
+              const shift = Math.sin(this.time * 9 + k * 1.7) * 5;
+              ctx.fillRect(Math.round(entryPt.x - rw / 2 + shift), Math.round(ry), Math.round(rw), 2);
+            }
+          }
+          ctx.restore();
+        }
+
+        // Pass A2: Submerged portion BELOW waterlineY only when body actually intersects the waterline
+        const bodyBottomY = centerY + spriteH * 0.5;
+        if (bodyBottomY > waterlineY) {
+          ctx.save();
+          this.buildWaterClipPath(ctx, snap.seaId, bg);
+          ctx.clip();
+          ctx.beginPath();
+          ctx.rect(entryPt.x - spriteW, waterlineY, spriteW * 2, spriteH * 1.4);
+          ctx.clip();
+          drawFishSpriteOnCanvas(ctx, f.species.id, entryPt.x, centerY, spriteW, spriteH, {
+            isShiny: f.isShiny,
+            flipX,
+            rotation: rot,
+            alpha: 0.24
+          });
+          ctx.fillStyle = pal.refractTint;
+          ctx.fillRect(entryPt.x - spriteW * 0.6, waterlineY, spriteW * 1.2, spriteH * 0.7);
+          ctx.restore();
+        }
 
         // Pass B: Breaching portion ABOVE waterlineY (crisp pixel sprite!)
         ctx.save();
@@ -1337,120 +1399,138 @@ export class FishingCanvas {
   ): void {
     const rod = ROD_MAP[snap.rodId];
     const pal = rod.rodPalette!;
+    const spriteKey = rod.rodSpriteKey || 'bamboo';
+    const rodImg = this.rodImages.get(spriteKey);
 
     ctx.save();
-    if (rod.tier >= 1) {
+    if (rod.tier >= 2) {
       ctx.shadowColor = pal.glow;
-      ctx.shadowBlur = 10 + rod.tier * 5;
+      ctx.shadowBlur = 8 + rod.tier * 4;
     }
 
-    // Draw volumetric tapered 3-tone pixel rod shaft (dark outline -> base body -> specular ridge)
-    const segments = 28;
-    for (let i = 0; i < segments; i++) {
-      const t0 = i / segments;
-      const t1 = (i + 1) / segments;
-      const p0 = this.quadPoint(geom.baseX, geom.baseY, geom.ctrlX, geom.ctrlY, geom.tipX, geom.tipY, t0);
-      const p1 = this.quadPoint(geom.baseX, geom.baseY, geom.ctrlX, geom.ctrlY, geom.tipX, geom.tipY, t1);
+    if (rodImg && rodImg.complete && rodImg.naturalWidth > 0 && rodImg.naturalHeight > 0) {
+      // Segmented Strip Bending using the real pixel-art sea fishing rod PNG!
+      // Lower 36% of the rod image contains the ergonomic grip + metallic spinning reel
+      // -> rendered rigidly along the base tangent so the reel never distorts!
+      // Upper 64% (guides + flexible shaft) -> sliced into 22 overlapping strips following the exact quadratic Bezier bend!
+      const imgW = rodImg.naturalWidth;
+      const imgH = rodImg.naturalHeight;
+      const curveLen = this.estimateQuadLength(geom);
+      const drawW = Math.max(54, Math.min(110, curveLen * (imgW / imgH) * 1.12));
+      const shaftAxisRatio = 0.24; // Shaft centerline sits at ~24% of PNG width (reel extends right)
+      const pivotOffsetX = drawW * shaftAxisRatio;
 
-      const isGrip = i < 6;
-      const thickness = Math.max(3, (1 - t0) * 19 + 3 + (isGrip ? 4 : 0));
+      ctx.imageSmoothingEnabled = false;
 
-      // 1. Dark pixel border casing for crisp silhouette against bright ocean
-      ctx.strokeStyle = '#090c14';
-      ctx.lineWidth = thickness + 3.5;
-      ctx.lineCap = 'butt';
-      ctx.beginPath();
-      ctx.moveTo(Math.round(p0.x), Math.round(p0.y));
-      ctx.lineTo(Math.round(p1.x), Math.round(p1.y));
-      ctx.stroke();
-
-      // 2. Main shaft or textured EVA/cork handle
-      ctx.strokeStyle = isGrip ? (i % 2 === 0 ? pal.grip : '#2c2017') : pal.shaft;
-      ctx.lineWidth = thickness;
-      ctx.beginPath();
-      ctx.moveTo(Math.round(p0.x), Math.round(p0.y));
-      ctx.lineTo(Math.round(p1.x), Math.round(p1.y));
-      ctx.stroke();
-
-      // 3. Cylindrical top specular highlight ridge
-      ctx.strokeStyle = isGrip ? 'rgba(255, 226, 170, 0.25)' : pal.shaftHighlight;
-      ctx.lineWidth = Math.max(1.5, thickness * 0.3);
-      ctx.beginPath();
-      ctx.moveTo(Math.round(p0.x - thickness * 0.18), Math.round(p0.y - thickness * 0.18));
-      ctx.lineTo(Math.round(p1.x - thickness * 0.18), Math.round(p1.y - thickness * 0.18));
-      ctx.stroke();
-
-      // Metallic ferrule bands & ceramic guide rings
-      if (i === 6) {
-        ctx.fillStyle = '#f5d26b';
-        ctx.fillRect(Math.round(p1.x - 10), Math.round(p1.y - 6), 20, 10);
+      // Subtle fiery tint for magma rod sharing the abyssal silhouette
+      if (snap.rodId === 'magma') {
+        ctx.filter = 'hue-rotate(155deg) saturate(1.45) brightness(1.06)';
       }
-      if (i === 11 || i === 16 || i === 21 || i === 25 || i === 27) {
-        const ringR = Math.max(4, Math.round(thickness * 0.65));
-        ctx.fillStyle = '#0b101b';
-        ctx.fillRect(Math.round(p1.x - ringR * 0.8), Math.round(p1.y - ringR * 0.8), ringR * 1.6, ringR * 1.6);
-        ctx.fillStyle = pal.ring;
-        ctx.fillRect(Math.round(p1.x - ringR * 0.55), Math.round(p1.y - ringR * 0.55), ringR * 1.1, ringR * 1.1);
+
+      // 1. Rigid Handle + Spinning Reel Section (curve t: 0.0 -> 0.36, image bottom y: 64% -> 100%)
+      const handleSplitT = 0.36;
+      const pBase = this.quadPoint(geom.baseX, geom.baseY, geom.ctrlX, geom.ctrlY, geom.tipX, geom.tipY, 0);
+      const pSplit = this.quadPoint(
+        geom.baseX,
+        geom.baseY,
+        geom.ctrlX,
+        geom.ctrlY,
+        geom.tipX,
+        geom.tipY,
+        handleSplitT
+      );
+      const handleDx = pSplit.x - pBase.x;
+      const handleDy = pSplit.y - pBase.y;
+      const handleLen = Math.hypot(handleDx, handleDy);
+      const handleAngle = Math.atan2(handleDy, handleDx) + Math.PI * 0.5;
+
+      ctx.save();
+      ctx.translate(pBase.x, pBase.y);
+      ctx.rotate(handleAngle);
+      const srcHandleY = imgH * (1 - handleSplitT);
+      const srcHandleH = imgH * handleSplitT;
+      ctx.drawImage(
+        rodImg,
+        0,
+        srcHandleY,
+        imgW,
+        srcHandleH,
+        -pivotOffsetX,
+        -handleLen - 2,
+        drawW,
+        handleLen + 4
+      );
+      ctx.restore();
+
+      // 2. Flexible Bent Upper Shaft (curve t: 0.36 -> 1.0, image top y: 0% -> 64%)
+      const upperStrips = 22;
+      for (let i = 0; i < upperStrips; i++) {
+        const u0 = i / upperStrips;
+        const u1 = (i + 1) / upperStrips;
+        const t0 = handleSplitT + u0 * (1 - handleSplitT);
+        const t1 = handleSplitT + u1 * (1 - handleSplitT);
+
+        const p0 = this.quadPoint(geom.baseX, geom.baseY, geom.ctrlX, geom.ctrlY, geom.tipX, geom.tipY, t0);
+        const p1 = this.quadPoint(geom.baseX, geom.baseY, geom.ctrlX, geom.ctrlY, geom.tipX, geom.tipY, t1);
+        const segDx = p1.x - p0.x;
+        const segDy = p1.y - p0.y;
+        const segLen = Math.hypot(segDx, segDy);
+        if (segLen < 0.5) continue;
+        const segAngle = Math.atan2(segDy, segDx) + Math.PI * 0.5;
+
+        const srcY0 = imgH * (1 - t1);
+        const srcH = Math.max(1, imgH * (t1 - t0));
+
+        ctx.save();
+        ctx.translate(p0.x, p0.y);
+        ctx.rotate(segAngle);
+        // Overlap 2px vertically so strip seams stay completely invisible even under deep fight bend
+        ctx.drawImage(
+          rodImg,
+          0,
+          srcY0,
+          imgW,
+          srcH,
+          -pivotOffsetX,
+          -segLen - 1.5,
+          drawW,
+          segLen + 3
+        );
+        ctx.restore();
+      }
+
+      ctx.filter = 'none';
+    } else {
+      // Soft realistic metallic/wood fallback (no heavy cartoon black outline)
+      const segments = 24;
+      for (let i = 0; i < segments; i++) {
+        const t0 = i / segments;
+        const t1 = (i + 1) / segments;
+        const p0 = this.quadPoint(geom.baseX, geom.baseY, geom.ctrlX, geom.ctrlY, geom.tipX, geom.tipY, t0);
+        const p1 = this.quadPoint(geom.baseX, geom.baseY, geom.ctrlX, geom.ctrlY, geom.tipX, geom.tipY, t1);
+        const isGrip = i < 6;
+        const thickness = Math.max(2.5, (1 - t0) * 14 + 2.5 + (isGrip ? 3 : 0));
+
+        ctx.strokeStyle = isGrip ? pal.grip : pal.shaft;
+        ctx.lineWidth = thickness;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = pal.shaftHighlight;
+        ctx.lineWidth = Math.max(1, thickness * 0.28);
+        ctx.beginPath();
+        ctx.moveTo(p0.x - 1.5, p0.y - 1.5);
+        ctx.lineTo(p1.x - 1.5, p1.y - 1.5);
+        ctx.stroke();
       }
     }
 
-    // Detailed Metallic Spinning Reel mounted at reel seat
-    const reelPos = this.quadPoint(
-      geom.baseX,
-      geom.baseY,
-      geom.ctrlX,
-      geom.ctrlY,
-      geom.tipX,
-      geom.tipY,
-      0.22
-    );
-    ctx.save();
-    ctx.translate(Math.round(reelPos.x - 20), Math.round(reelPos.y + 8));
-    ctx.shadowBlur = 0;
-
-    // Reel mounting stem
-    ctx.fillStyle = '#2d3748';
-    ctx.fillRect(6, -18, 10, 12);
-    // Reel body frame
-    ctx.fillStyle = '#0d121d';
-    ctx.fillRect(-20, -14, 34, 28);
-    ctx.fillStyle = '#202a3f';
-    ctx.fillRect(-18, -12, 30, 24);
-    // Spool rim & metallic highlight
-    ctx.fillStyle = pal.shaftHighlight;
-    ctx.fillRect(-17, -12, 28, 5);
-    // Wound fishing line inside spool
-    ctx.fillStyle = pal.ring;
-    ctx.fillRect(-13, -5, 18, 11);
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
-    ctx.fillRect(-11, -3, 14, 2);
-
-    // Rotating crank handle & ergonomic knob
-    const hx = Math.cos(this.reelSpin) * 16;
-    const hy = Math.sin(this.reelSpin) * 16;
-    ctx.strokeStyle = '#090c14';
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(hx, hy);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#f5d26b';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(hx, hy);
-    ctx.stroke();
-
-    ctx.fillStyle = '#121826';
-    ctx.fillRect(Math.round(hx - 5), Math.round(hy - 5), 10, 10);
-    ctx.fillStyle = '#fff3be';
-    ctx.fillRect(Math.round(hx - 3), Math.round(hy - 3), 6, 6);
-    ctx.restore();
-
-    // High-tier rod aura particles
-    if (pal.particle && Math.random() < (snap.phase === 'fighting' ? 0.55 : 0.22)) {
-      const rt = 0.35 + Math.random() * 0.65;
+    // Restrained high-tier rod aura motes
+    if (pal.particle && Math.random() < (snap.phase === 'fighting' ? 0.45 : 0.16)) {
+      const rt = 0.42 + Math.random() * 0.56;
       const pt = this.quadPoint(
         geom.baseX,
         geom.baseY,
@@ -1463,20 +1543,46 @@ export class FishingCanvas {
       this.particles.push({
         x: pt.x + (Math.random() - 0.5) * 10,
         y: pt.y + (Math.random() - 0.5) * 10,
-        vx: (Math.random() - 0.5) * 26,
-        vy: -20 - Math.random() * 38,
-        size: 3 + Math.floor(Math.random() * 2),
+        vx: (Math.random() - 0.5) * 24,
+        vy: -18 - Math.random() * 34,
+        size: 3,
         color: pal.particle,
-        alpha: 0.88,
+        alpha: 0.8,
         life: 0,
-        maxLife: 0.42 + Math.random() * 0.32,
-        gravity: -15,
+        maxLife: 0.4 + Math.random() * 0.3,
+        gravity: -14,
         glow: true,
         layer: 'over'
       });
     }
 
     ctx.restore();
+  }
+
+  private estimateQuadLength(geom: {
+    baseX: number;
+    baseY: number;
+    ctrlX: number;
+    ctrlY: number;
+    tipX: number;
+    tipY: number;
+  }): number {
+    let total = 0;
+    let prev = { x: geom.baseX, y: geom.baseY };
+    for (let i = 1; i <= 10; i++) {
+      const cur = this.quadPoint(
+        geom.baseX,
+        geom.baseY,
+        geom.ctrlX,
+        geom.ctrlY,
+        geom.tipX,
+        geom.tipY,
+        i / 10
+      );
+      total += Math.hypot(cur.x - prev.x, cur.y - prev.y);
+      prev = cur;
+    }
+    return total;
   }
 
   private drawFuryArcs(

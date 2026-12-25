@@ -1,6 +1,7 @@
 import {
   BaitConfig,
   BaitId,
+  CharmTierId,
   ChestConfig,
   ChestTier,
   ChumConfig,
@@ -103,7 +104,7 @@ export const POTIONS: PotionConfig[] = [
     speedBoost: 1.75,
     accent: '#5ce8ff',
     shortTag: '咬钩 & 挂机速率 +75% · 4分钟',
-    description: '饮用后 4 分钟内咬钩间隔与挂机守竿收鱼节奏大幅提速，爆护刷箱神器！'
+    description: '饮用后 4 分钟内咬钩间隔与自动守竿节奏明显提速，收鱼更顺畅。'
   }
 ];
 
@@ -143,7 +144,7 @@ export const WEATHER_EVENTS: WeatherEventConfig[] = [
     speedMult: 1.25,
     starFishMult: 1.6,
     valueMult: 1.45,
-    description: '金色潮汐涌入钓场，所有渔获估价额外 +45%，满护暴富！'
+    description: '金色潮汐涌入钓场，所有渔获估值额外 +45%，满载而归。'
   }
 ];
 
@@ -957,6 +958,7 @@ export const RODS: (GearItemConfig & { id: RodTierId })[] = [
     slot: 'rod',
     tier: 0,
     name: '竹木入门竿',
+    perkTag: '均衡易控 · 新手稳健',
     power: 60,
     tensionBonus: 0,
     reelSpeedBonus: 1.0,
@@ -964,102 +966,115 @@ export const RODS: (GearItemConfig & { id: RodTierId })[] = [
     furyGainBonus: 1.0,
     unlockCoins: 0,
     upgradeCostBase: 90,
+    rodSpriteKey: 'bamboo',
     rodPalette: {
-      shaft: '#b58446',
-      shaftHighlight: '#e2b874',
-      grip: '#5e3b1f',
+      shaft: '#9e7545',
+      shaftHighlight: '#d9b47a',
+      grip: '#5c3c22',
       ring: '#d4c3a1',
-      glow: 'rgba(226, 184, 116, 0.2)'
+      glow: 'rgba(217, 180, 122, 0.18)'
     },
-    description: '古法老竹手作，柔韧亲民，陪伴新手稳健起航。'
+    description: '古法老竹手作，柔韧顺手，陪伴新手稳健起航。'
   },
   {
     id: 'carbon',
     slot: 'rod',
     tier: 1,
     name: '碳纤维海钓竿',
+    perkTag: '路亚掠食 +15% · 轻盈快收',
     power: 150,
     tensionBonus: 6,
     reelSpeedBonus: 1.24,
     rarityLuck: 1.18,
     furyGainBonus: 1.15,
+    lureBonus: 0.15,
     unlockCoins: 420,
     upgradeCostBase: 220,
+    rodSpriteKey: 'carbon',
     rodPalette: {
-      shaft: '#2d3748',
-      shaftHighlight: '#4fd1c5',
-      grip: '#1a202c',
-      ring: '#90cdf4',
-      glow: 'rgba(79, 209, 197, 0.45)',
-      particle: '#4fd1c5'
+      shaft: '#394657',
+      shaftHighlight: '#67c8c4',
+      grip: '#232b36',
+      ring: '#a6c8e8',
+      glow: 'rgba(103, 200, 196, 0.35)',
+      particle: '#67c8c4'
     },
-    description: '高模量交叉编织碳布，轻盈挺拔，轻松应对暴风峡激流。'
+    description: '高模量编织碳布，轻盈挺拔，抽竿与收线节奏更快。'
   },
   {
     id: 'gilded',
     slot: 'rod',
     tier: 2,
-    name: '鎏金远投神竿',
+    name: '鎏金远投竿',
+    perkTag: '渔获估值 +15% · 爆气加速',
     power: 310,
     tensionBonus: 12,
     reelSpeedBonus: 1.52,
     rarityLuck: 1.42,
     furyGainBonus: 1.32,
+    coinBonus: 0.15,
     unlockCoins: 1450,
     upgradeCostBase: 480,
+    rodSpriteKey: 'gilded',
     rodPalette: {
-      shaft: '#251e12',
-      shaftHighlight: '#ffd24d',
-      grip: '#4a3210',
-      ring: '#fff0a8',
-      glow: 'rgba(255, 210, 77, 0.65)',
-      particle: '#ffd24d'
+      shaft: '#3b301c',
+      shaftHighlight: '#e8c05a',
+      grip: '#4f3818',
+      ring: '#f7e5a8',
+      glow: 'rgba(232, 192, 90, 0.5)',
+      particle: '#f0cb68'
     },
-    description: '黑金锻造配 24K 鎏金导环，抛投弧线璀璨夺目，爆气充能大增。'
+    description: '黑金锻造配鎏金导环，抛投稳准，同时提升渔获收益与爆气速度。'
   },
   {
     id: 'magma',
     slot: 'rod',
     tier: 3,
     name: '熔岩龙脊竿',
+    perkTag: '深海重物伤 +25% · 抗拉强化',
     power: 540,
     tensionBonus: 18,
     reelSpeedBonus: 1.85,
     rarityLuck: 1.72,
     furyGainBonus: 1.55,
+    deepBonus: 0.2,
     unlockCoins: 3900,
     upgradeCostBase: 950,
+    rodSpriteKey: 'abyssal',
     rodPalette: {
-      shaft: '#301417',
-      shaftHighlight: '#ff5e1a',
-      grip: '#1a0c0e',
-      ring: '#ffba42',
-      glow: 'rgba(255, 94, 26, 0.78)',
-      particle: '#ff6e26'
+      shaft: '#422024',
+      shaftHighlight: '#e86a33',
+      grip: '#241316',
+      ring: '#f2b857',
+      glow: 'rgba(232, 106, 51, 0.6)',
+      particle: '#ff7a3d'
     },
-    description: '以深渊玄武岩与龙脊焰纹铸造，搏斗熔岩巨鲨时竿身燃起炽焰！'
+    description: '深渊玄武岩与龙脊纹铸造，搏斗大型深海鱼时爆发力十足。'
   },
   {
     id: 'astral',
     slot: 'rod',
     tier: 4,
-    name: '星渊神话神竿',
+    name: '星渊海皇竿',
+    perkTag: '全稀有度与星鱼 +30% · 顶级压制',
     power: 880,
     tensionBonus: 24,
     reelSpeedBonus: 2.35,
     rarityLuck: 2.2,
     furyGainBonus: 1.85,
+    starShinyBonus: 0.3,
     unlockCoins: 9800,
     upgradeCostBase: 1850,
+    rodSpriteKey: 'abyssal',
     rodPalette: {
-      shaft: '#181845',
-      shaftHighlight: '#7bf7ff',
-      grip: '#261447',
-      ring: '#ff82e8',
-      glow: 'rgba(123, 247, 255, 0.9)',
+      shaft: '#252957',
+      shaftHighlight: '#7be8f5',
+      grip: '#2b1d4a',
+      ring: '#e694e8',
+      glow: 'rgba(123, 232, 245, 0.68)',
       particle: '#8ffcff'
     },
-    description: '凝结极光与银河星核的终极神竿，甩竿即携星辉，镇压一切神话巨兽。'
+    description: '凝结极光与星辉的海钓巅峰之作，全面提升高品阶与编号星鱼几率。'
   }
 ];
 
@@ -1068,7 +1083,8 @@ export const REELS: (GearItemConfig & { id: ReelTierId })[] = [
     id: 'wood_reel',
     slot: 'reel',
     tier: 0,
-    name: '铜轴基础轮',
+    name: '基础纺车轮',
+    perkTag: '稳定均衡 · 顺滑起手',
     power: 35,
     tensionBonus: 0,
     reelSpeedBonus: 1.0,
@@ -1076,63 +1092,70 @@ export const REELS: (GearItemConfig & { id: ReelTierId })[] = [
     furyGainBonus: 1.0,
     unlockCoins: 0,
     upgradeCostBase: 80,
-    description: '结构扎实的手摇铜轴渔轮，稳定起步。'
+    description: '结构扎实的手摇纺车轮，适合日常各海域入门。'
   },
   {
     id: 'alloy_reel',
     slot: 'reel',
     tier: 1,
-    name: '精工合金纺车轮',
+    name: '高速路亚轮',
+    perkTag: '路亚掠食概率 +20%',
     power: 95,
     tensionBonus: 4,
-    reelSpeedBonus: 1.22,
+    reelSpeedBonus: 1.24,
     rarityLuck: 1.08,
     furyGainBonus: 1.12,
+    lureBonus: 0.2,
     unlockCoins: 360,
     upgradeCostBase: 190,
-    description: '高齿比双轴承系统，收线丝滑且泄力精准。'
+    description: '高齿比双轴承路亚轮，搭配路亚抽停可显著提升掠食大鱼咬钩率。'
   },
   {
     id: 'turbo_reel',
     slot: 'reel',
     tier: 2,
-    name: '金冠疾风鼓轮',
+    name: '重型深海鼓轮',
+    perkTag: '巨物收线伤害 +25%',
     power: 210,
-    tensionBonus: 8,
-    reelSpeedBonus: 1.48,
+    tensionBonus: 10,
+    reelSpeedBonus: 1.56,
     rarityLuck: 1.18,
-    furyGainBonus: 1.28,
+    furyGainBonus: 1.24,
+    deepBonus: 0.12,
     unlockCoins: 1200,
     upgradeCostBase: 420,
-    description: '专为金枪与旗鱼打造的鎏金海钓鼓轮，收线效率倍增。'
+    description: '专为金枪、旗鱼与深海重物打造的大扭矩鼓轮，削减体力极快。'
   },
   {
     id: 'titan_reel',
     slot: 'reel',
     tier: 3,
     name: '熔核泰坦电绞轮',
+    perkTag: '深海寻宝 +18% · 强力控线',
     power: 380,
-    tensionBonus: 13,
-    reelSpeedBonus: 1.78,
+    tensionBonus: 14,
+    reelSpeedBonus: 1.82,
     rarityLuck: 1.32,
-    furyGainBonus: 1.45,
+    furyGainBonus: 1.4,
+    deepBonus: 0.18,
     unlockCoins: 3200,
     upgradeCostBase: 850,
-    description: '深海强力电绞扭矩，面对百公斤巨物依然游刃有余。'
+    description: '深海电绞大扭矩，面对百公斤以上重物依然收放自如。'
   },
   {
     id: 'quantum_reel',
     slot: 'reel',
     tier: 4,
-    name: '星轨无极神轮',
+    name: '极光磁力轮',
+    perkTag: '爆气充能 +45% · 极速回转',
     power: 620,
     tensionBonus: 18,
     reelSpeedBonus: 2.15,
     rarityLuck: 1.5,
-    furyGainBonus: 1.7,
+    furyGainBonus: 1.85,
     unlockCoins: 8200,
     upgradeCostBase: 1600,
-    description: '零阻力磁悬浮星轨绞盘，瞬时爆发拉满爆气槽！'
+    description: '零阻力磁悬浮绞盘，搏鱼时爆气槽充能速度飙升 +45%。'
   }
 ];
 
@@ -1141,7 +1164,8 @@ export const LINES: (GearItemConfig & { id: LineTierId })[] = [
     id: 'nylon',
     slot: 'line',
     tier: 0,
-    name: '标准尼龙主线',
+    name: '柔韧尼龙线',
+    perkTag: '轻便柔韧 · 均衡入门',
     power: 25,
     tensionBonus: 0,
     reelSpeedBonus: 1.0,
@@ -1149,63 +1173,135 @@ export const LINES: (GearItemConfig & { id: LineTierId })[] = [
     furyGainBonus: 1.0,
     unlockCoins: 0,
     upgradeCostBase: 75,
-    description: '柔韧易控，适合近海入门垂钓。'
+    description: '延展性好、手感柔和，适合近海轻松垂钓。'
   },
   {
     id: 'braid',
     slot: 'line',
     tier: 1,
-    name: '八编大力马PE线',
+    name: '编织大力马线',
+    perkTag: '承重与收线 +16% · 绿区拓宽',
     power: 80,
-    tensionBonus: 7,
-    reelSpeedBonus: 1.1,
+    tensionBonus: 9,
+    reelSpeedBonus: 1.16,
     rarityLuck: 1.06,
     furyGainBonus: 1.08,
     unlockCoins: 300,
     upgradeCostBase: 175,
-    description: '超高抗拉强度，大幅拓宽搏鱼张力绿区。'
+    description: '八编高强 PE 主线，承重与拉扯效率明显提高。'
   },
   {
     id: 'fluoro',
     slot: 'line',
     tier: 2,
     name: '隐形金碳前导线',
+    perkTag: '高品阶概率 +14% · 隐蔽诱鱼',
     power: 175,
     tensionBonus: 14,
     reelSpeedBonus: 1.2,
-    rarityLuck: 1.2,
+    rarityLuck: 1.22,
     furyGainBonus: 1.18,
     unlockCoins: 1050,
     upgradeCostBase: 380,
-    description: '水下近乎隐形，降低警觉巨鱼防备并抗暴冲磨损。'
+    description: '水下折射率接近海水，降低警觉大鱼戒心，提升高品阶出货率。'
   },
   {
     id: 'kevlar',
     slot: 'line',
     tier: 3,
-    name: '龙筋防咬凯夫拉线',
+    name: '钛金防咬线',
+    perkTag: '防爆线容错 +35% · 稳如磐石',
     power: 320,
-    tensionBonus: 21,
+    tensionBonus: 26,
     reelSpeedBonus: 1.32,
-    rarityLuck: 1.34,
+    rarityLuck: 1.32,
     furyGainBonus: 1.3,
     unlockCoins: 2800,
     upgradeCostBase: 760,
-    description: '耐高温防利齿咬断，直面黑曜熔岩巨鲨的底气所在。'
+    description: '钛金纤维防利齿咬断，大幅放宽搏鱼绿区容错与防过载能力。'
   },
   {
     id: 'starthread',
     slot: 'line',
     tier: 4,
-    name: '星渊天丝神线',
+    name: '星丝隐形线',
+    perkTag: 'SSR/UR 概率 +18% · 星鱼亲和',
     power: 520,
     tensionBonus: 28,
     reelSpeedBonus: 1.48,
-    rarityLuck: 1.52,
+    rarityLuck: 1.58,
     furyGainBonus: 1.48,
+    starShinyBonus: 0.18,
     unlockCoins: 7200,
     upgradeCostBase: 1450,
-    description: '宛如星河丝线般晶莹坚韧，几乎免疫普通断线危机。'
+    description: '宛如星辉丝线般隐形坚韧，大幅拉高 SSR / UR 与星鱼咬钩概率。'
+  }
+];
+
+export const CHARMS: (GearItemConfig & { id: CharmTierId })[] = [
+  {
+    id: 'reed_float',
+    slot: 'charm',
+    tier: 0,
+    name: '灵敏芦苇漂',
+    perkTag: '完美刺鱼 +10% · 信号清晰',
+    power: 20,
+    tensionBonus: 4,
+    reelSpeedBonus: 1.04,
+    rarityLuck: 1.04,
+    furyGainBonus: 1.05,
+    perfectHookBonus: 0.1,
+    unlockCoins: 0,
+    upgradeCostBase: 85,
+    description: '传统手工芦苇浮漂，吃铅灵敏，完美刺鱼时额外多削减 10% 鱼体耐力。'
+  },
+  {
+    id: 'lume_float',
+    slot: 'charm',
+    tier: 1,
+    name: '夜光深海漂',
+    perkTag: '深水古鱼与宝箱 +25%',
+    power: 75,
+    tensionBonus: 6,
+    reelSpeedBonus: 1.08,
+    rarityLuck: 1.15,
+    furyGainBonus: 1.08,
+    deepBonus: 0.25,
+    unlockCoins: 480,
+    upgradeCostBase: 220,
+    description: '幽蓝冷光吸引深海古鱼并提升宝箱捞取概率，深水底钓绝配。'
+  },
+  {
+    id: 'lucky_bell',
+    slot: 'charm',
+    tier: 2,
+    name: '招财铜铃',
+    perkTag: '全部渔获售价 +25%',
+    power: 145,
+    tensionBonus: 8,
+    reelSpeedBonus: 1.12,
+    rarityLuck: 1.12,
+    furyGainBonus: 1.15,
+    coinBonus: 0.25,
+    unlockCoins: 1280,
+    upgradeCostBase: 460,
+    description: '清脆悦耳的古法船头铜铃，挂机与手钓售卖渔获收益直接 +25%。'
+  },
+  {
+    id: 'star_pendant',
+    slot: 'charm',
+    tier: 3,
+    name: '星海幸运坠',
+    perkTag: '星鱼与异色概率 +35%',
+    power: 260,
+    tensionBonus: 12,
+    reelSpeedBonus: 1.18,
+    rarityLuck: 1.32,
+    furyGainBonus: 1.25,
+    starShinyBonus: 0.35,
+    unlockCoins: 3400,
+    upgradeCostBase: 920,
+    description: '封存极光星尘的幸运挂坠，编号星鱼与稀世异色出现概率暴涨 +35%。'
   }
 ];
 
@@ -1247,6 +1343,10 @@ export const REEL_MAP = Object.fromEntries(REELS.map((r) => [r.id, r])) as Recor
 export const LINE_MAP = Object.fromEntries(LINES.map((l) => [l.id, l])) as Record<
   LineTierId,
   GearItemConfig & { id: LineTierId }
+>;
+export const CHARM_MAP = Object.fromEntries(CHARMS.map((c) => [c.id, c])) as Record<
+  CharmTierId,
+  GearItemConfig & { id: CharmTierId }
 >;
 export const CHEST_MAP = Object.fromEntries(CHESTS.map((c) => [c.id, c])) as Record<
   ChestTier,

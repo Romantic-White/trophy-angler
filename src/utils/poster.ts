@@ -131,7 +131,7 @@ export async function generateTrophyPosterDataUrl(record: CatchRecord): Promise<
 
   ctx.fillStyle = '#f5d26b';
   ctx.font = 'bold 20px "Microsoft YaHei", "PingFang SC", sans-serif';
-  ctx.fillText('TROPHY ANGLER · 神竿钓王官方巨物鉴证', 58, 76);
+  ctx.fillText('神竿钓王 · 渔获记录', 58, 76);
 
   ctx.fillStyle = 'rgba(245, 210, 107, 0.78)';
   ctx.font = 'bold 16px "Consolas", monospace';
@@ -261,7 +261,7 @@ export async function generateTrophyPosterDataUrl(record: CatchRecord): Promise<
     { label: '实测体重', value: `${record.weightKg.toFixed(1)} kg`, accent: '#ffd866' },
     { label: '实测体长', value: `${record.lengthCm.toFixed(1)} cm`, accent: '#7ef9ff' },
     { label: '综合掉率', value: `${record.dropRatePct.toFixed(2)}%`, accent: rarity.color },
-    { label: '鉴证估值', value: `${record.valueCoins.toLocaleString()} 渔币`, accent: '#58f29c' }
+    { label: '渔获估值', value: `${record.valueCoins.toLocaleString()} 渔币`, accent: '#58f29c' }
   ];
 
   metrics.forEach((m, idx) => {
@@ -321,7 +321,7 @@ export async function generateTrophyPosterDataUrl(record: CatchRecord): Promise<
 }
 
 /**
- * Generates a tall luxury dark-gold pixel "本轮爆护长战报 PNG" for sharing in groups.
+ * Generates a tall luxury dark-gold pixel "神竿钓王 · 渔护记录 PNG" for saving and sharing.
  */
 export async function generateLivewellReportDataUrl(
   state: SaveState,
@@ -405,7 +405,7 @@ export async function generateLivewellReportDataUrl(
 
   ctx.fillStyle = '#f5d26b';
   ctx.font = 'bold 34px "Microsoft YaHei", "PingFang SC", sans-serif';
-  ctx.fillText('🏆 神竿钓王 · 本轮爆护战报', 72, 102);
+  ctx.fillText('🏆 神竿钓王 · 渔护记录', 72, 102);
 
   const elapsedMin = Math.max(1, Math.round((Date.now() - lw.startedAt) / 60000));
   ctx.fillStyle = '#9db0cc';
@@ -473,7 +473,7 @@ export async function generateLivewellReportDataUrl(
     ctx.fillStyle = '#9aa8c4';
     ctx.font = '20px "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('当前渔护为空，快去抛竿或开启悠闲守竿爆护吧！', W / 2, cursorY + 66);
+    ctx.fillText('当前渔护为空，快去抛竿或开启挂机收鱼吧！', W / 2, cursorY + 66);
     ctx.textAlign = 'left';
     cursorY += 140;
   } else {

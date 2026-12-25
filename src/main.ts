@@ -2,14 +2,11 @@ import './style.css';
 import {
   APP_VERSION,
   AUTHOR_SIGNATURE,
-  BAITS,
-  CHUMS,
+  BAIT_MAP,
   FISH_GRADES,
   FISHING_STYLE_META,
   PITY_MAX,
-  POTIONS,
-  ROD_MAP,
-  SEAS
+  SEA_MAP
 } from './data/gameData';
 import { FishingCanvas } from './engine/FishingCanvas';
 import { GameController, OfflineSummary } from './engine/GameController';
@@ -35,6 +32,9 @@ import {
   renderOfflineModal,
   renderPosterModal,
   renderSaveModal,
+  renderSeaPickerModal,
+  renderStylePickerModal,
+  renderTackleModal,
   renderWorkshopModal
 } from './ui/modals';
 import { preloadAllFishSprites } from './utils/fishArt';
@@ -44,7 +44,6 @@ import {
   triggerDownloadDataUrl
 } from './utils/poster';
 import {
-  computeGearPower,
   createInitialSave,
   exportSaveCode,
   exportSaveJson,
@@ -78,17 +77,53 @@ preloadAllFishSprites();
 
 // UI State
 let activeModal: ActiveModalType = null;
-let hallTab: 'wall' | 'star' | 'codex' | 'top50' = 'wall';
-let workshopTab: 'chests' | 'gear' | 'supplies' = 'chests';
+let hallTab: 'wall' | 'star' | 'codex' | 'top50' = 'codex';
+let workshopTab: 'loadout' | 'chests' | 'supplies' = 'loadout';
+let workshopSlot: 'rod' | 'reel' | 'line' | 'charm' = 'rod';
 
 let pendingAppraisal: { record: CatchRecord; bonusChest: ChestTier | null } | null = null;
+let appraisalAutoCloseTimer: number | null = null;
+let appraisalAutoCloseSec: number | null = null;
 let pendingChestResult: { tier: ChestTier; rewards: ChestReward[] } | null = null;
 let pendingPoster: { dataUrl: string; filename: string; title: string } | null = null;
 let pendingOffline: OfflineSummary | null = null;
 let importPreview: SaveState | null = null;
 let importError: string | null = null;
 let resetConfirming = false;
-let sideRailCollapsed = false;
+// Default collapsed to keep sky & ocean view wide open!
+let sideRailCollapsed = true;
+
+function stopAppraisalAutoClose(): void {
+  if (appraisalAutoCloseTimer !== null) {
+    window.clearInterval(appraisalAutoCloseTimer);
+    appraisalAutoCloseTimer = null;
+  }
+  appraisalAutoCloseSec = null;
+  const el = document.getElementById('appraisal-auto-close');
+  if (el) el.remove();
+}
+
+function startAppraisalAutoClose(): void {
+  stopAppraisalAutoClose();
+  if (!ctrl.state.autoFishing) return;
+  appraisalAutoCloseSec = 4;
+  appraisalAutoCloseTimer = window.setInterval(() => {
+    if (activeModal !== 'appraisal' || !pendingAppraisal) {
+      stopAppraisalAutoClose();
+      return;
+    }
+    appraisalAutoCloseSec = (appraisalAutoCloseSec ?? 1) - 1;
+    if (appraisalAutoCloseSec <= 0) {
+      stopAppraisalAutoClose();
+      closeModal();
+      return;
+    }
+    const el = document.getElementById('appraisal-auto-close');
+    if (el) {
+      el.textContent = `挂机中 · ${appraisalAutoCloseSec} 秒后自动收入渔护并收起`;
+    }
+  }, 1000);
+}
 
 function showToast(message: string, tone: 'gold' | 'info' | 'danger' | 'epic' = 'gold'): void {
   const el = document.createElement('div');
@@ -111,9 +146,14 @@ const initialSave = loadLocalSave();
 const ctrl = new GameController(initialSave, fishingCanvas, {
   onStateChange: () => {
     renderHud();
-    // Only refresh modals whose live numbers genuinely change in background (avoid destroying user input or mid-click DOM)
-    if (activeModal === 'livewell' || activeModal === 'workshop') {
-      renderModal();
+    // Preserve open modal scroll position & avoid tearing down static modals during background auto-fishing!
+    if (activeModal === 'livewell') {
+      renderModal(true);
+    } else if (activeModal === 'workshop') {
+      const coinsSpan = document.getElementById('workshop-coins-val');
+      if (coinsSpan) {
+        coinsSpan.textContent = `💰 ${ctrl.state.coins.toLocaleString()}`;
+      }
     }
   },
   onBuffTick: () => {
@@ -123,15 +163,19 @@ const ctrl = new GameController(initialSave, fishingCanvas, {
   onCatchAppraisal: (record, bonusChest) => {
     pendingAppraisal = { record, bonusChest };
     activeModal = 'appraisal';
+    appraisalAutoCloseSec = ctrl.state.autoFishing ? 4 : null;
     renderHud();
-    renderModal();
+    renderModal(false);
     runAppraisalRollAnimation();
+    if (ctrl.state.autoFishing) {
+      startAppraisalAutoClose();
+    }
   },
   onAutoEpicAlert: (fight: ActiveFishFight) => {
     showToast(
-      `🚨 巨物警报！挂机遇到「${fight.species.name}」[${fight.grade}]${
+      `大鱼上钩提醒：遇到「${fight.species.name}」[${fight.grade}]${
         fight.starFish ? ` ${fight.starFish.serial}` : ''
-      }，已暂停自动慢收，请按住收线亲自接管！`,
+      }，已暂停自动慢收，请按住收线接管。`,
       'epic'
     );
   },
@@ -147,156 +191,121 @@ const ctrl = new GameController(initialSave, fishingCanvas, {
 
 function renderHud(): void {
   const s = ctrl.state;
-  const power = computeGearPower(s);
+  const currentSea = SEA_MAP[s.currentSea];
   const lwCount = s.livewell.totalCaught;
   const totalChests =
     (s.inventory.chests.silver || 0) +
     (s.inventory.chests.gold || 0) +
     (s.inventory.chests.legendary || 0);
 
-  // 1. Top HUD (Desktop: single row; Mobile <=720px: Row 1 stats+icons within 390px, Row 2 scrollable seas)
+  // 1. Clean Minimal Top HUD: Left = Brand + 1 Sea Picker Pill; Right = 6 Clean Items
   hudTopEl.innerHTML = `
-    <div class="hud-bar-main">
+    <div class="hud-left-clean">
       <div class="brand-badge">
-        <span class="brand-title">神竿钓王<span class="brand-en"> · TROPHY ANGLER</span></span>
+        <span class="brand-title">神竿钓王</span>
         <span class="brand-sub">${APP_VERSION} · ${AUTHOR_SIGNATURE}</span>
       </div>
-      <div class="hud-stats-compact">
-        <div class="stat-pill coins">💰 ${s.coins.toLocaleString()}</div>
-        <div class="stat-pill power">⚔ ${power}</div>
-      </div>
-      <div class="hud-nav-icons">
-        <button class="nav-btn livewell-btn" data-action="open-modal" data-modal="livewell">
-          <span class="nav-ico">📦</span><span class="nav-lbl">渔护</span>${lwCount > 0 ? `<span class="badge-dot" style="background:#1bc97a;color:#061a10;">${lwCount}</span>` : ''}
-        </button>
-        <button class="nav-btn" data-action="open-modal" data-modal="hall"><span class="nav-ico">🏆</span><span class="nav-lbl">展厅</span></button>
-        <button class="nav-btn" data-action="open-modal" data-modal="workshop">
-          <span class="nav-ico">⚒</span><span class="nav-lbl">工坊</span>${totalChests > 0 ? `<span class="badge-dot">${totalChests}</span>` : ''}
-        </button>
-        <button class="nav-btn icon-only-mobile" data-action="toggle-sound">${s.soundEnabled ? '🔊' : '🔇'}</button>
-        <button class="nav-btn icon-only-mobile" data-action="open-modal" data-modal="save">💾</button>
-      </div>
+      <button class="sea-picker-btn" data-action="open-modal" data-modal="sea_picker">
+        <span>📍 ${currentSea.name}</span>
+        <span class="caret">▾</span>
+      </button>
     </div>
-    <div class="sea-tabs">
-      ${SEAS.map((sea) => {
-        const unlocked = s.unlockedSeas.includes(sea.id);
-        const isActive = s.currentSea === sea.id;
-        return `
-          <button class="sea-btn ${isActive ? 'active' : ''} ${unlocked ? '' : 'locked'}" data-action="switch-sea" data-sea="${sea.id}">
-            <span class="sea-name">${unlocked ? '' : '🔒 '}${sea.name}</span>
-            <span class="sea-req">${
-              unlocked
-                ? sea.subtitle.split('·')[0].trim()
-                : `战力${sea.unlockPower} 或 💰${sea.unlockCoins}`
-            }</span>
-          </button>
-        `;
-      }).join('')}
+
+    <div class="hud-right-clean">
+      <div class="stat-pill coins">💰 ${s.coins.toLocaleString()}</div>
+      <button class="nav-btn livewell-btn" data-action="open-modal" data-modal="livewell">
+        <span class="nav-ico">📦</span><span class="nav-lbl">渔护</span>${
+          lwCount > 0 ? `<span class="badge-dot" style="background:#1bc97a;color:#061a10;">${lwCount}</span>` : ''
+        }
+      </button>
+      <button class="nav-btn" data-action="open-modal" data-modal="hall">
+        <span class="nav-ico">🏆</span><span class="nav-lbl">图鉴</span>
+      </button>
+      <button class="nav-btn" data-action="open-modal" data-modal="workshop">
+        <span class="nav-ico">⚒</span><span class="nav-lbl">渔具</span>${
+          totalChests > 0 ? `<span class="badge-dot">${totalChests}</span>` : ''
+        }
+      </button>
+      <button class="nav-btn icon-only-btn" data-action="toggle-sound">${s.soundEnabled ? '🔊' : '🔇'}</button>
+      <button class="nav-btn icon-only-btn" data-action="open-modal" data-modal="save">💾</button>
     </div>
   `;
 
-  // 2. Left Side Rail (Buffs + Live Rates + Triple Pity)
+  // 2. Left Top Capsule (Collapsed by default so sky & sea stay wide open!)
   renderSideRail();
 
-  // 3. Bottom Action Dock
+  // 3. Clean Bottom Action Dock: 3 Large Clear Buttons + 1 Guided Primary Cast/Reel Button + Fury
   const phase = ctrl.phase;
   let mainBtnClass = 'main-action-btn';
-  let mainBtnLabel = '🎣 按住蓄力 · 松手抛竿';
+  let mainBtnLabel = '🎣 抛竿';
+  let guideText = '按住「抛竿」蓄力，松手甩竿入水';
+
   if (phase === 'charging') {
     mainBtnClass += ' pressed';
-    mainBtnLabel = '⚡ 瞄准金圈 · 松手挥竿！';
+    mainBtnLabel = '松手甩竿';
+    guideText = '对准水面金圈松手，可触发完美落点加成';
   } else if (phase === 'casting') {
-    mainBtnLabel = '🌊 鱼线飞驰入水中…';
+    mainBtnLabel = '抛线入水中…';
+    guideText = '鱼线正在飞向钓点…';
   } else if (phase === 'waiting') {
     if (s.currentStyle === 'lure') {
       mainBtnClass += ' lure-twitch';
-      mainBtnLabel = `⚡ 抽竿收线诱巨物 (×${ctrl.lureCombo})`;
+      mainBtnLabel = `⚡ 抽竿诱鱼 ×${ctrl.lureCombo}`;
+      guideText = '有节奏点按「抽竿诱鱼」，吸引大型掠食鱼咬钩';
     } else if (s.currentStyle === 'bottom') {
-      mainBtnLabel = '📡 沉底探测深海古鱼…';
+      mainBtnLabel = '沉底守候中…';
+      guideText = '铅坠已沉底，耐心等待深海鱼或宝箱鱼讯';
     } else {
-      mainBtnLabel = '👀 紧盯浮漂 · 等待黑漂顿口';
+      mainBtnLabel = '等待浮漂下沉…';
+      guideText = '盯紧水面浮漂，黑漂闪光时立刻点击提竿';
     }
   } else if (phase === 'biting') {
     mainBtnClass += ' biting';
-    mainBtnLabel = '⚡ 咬钩了！快点刺鱼！';
+    mainBtnLabel = '⚡ 提竿刺鱼！';
+    guideText = '有鱼咬钩了！趁现在立刻点击提竿！';
   } else if (phase === 'fighting') {
     mainBtnClass += ' fighting';
-    mainBtnLabel = '🎣 按住收线 · 松手卸力控绿区';
+    mainBtnLabel = '🎣 按住收线';
+    guideText = '按住收线、松手泄力，将张力稳在绿区消耗体力';
   }
 
   const furyVal = ctrl.fight ? Math.floor(ctrl.fight.fury) : 0;
   const furyReady = phase === 'fighting' && furyVal >= 100;
-  const currentRod = ROD_MAP[s.gear.equippedRod];
+  const activeStyleMeta = FISHING_STYLE_META[s.currentStyle];
+  const currentBait = BAIT_MAP[s.currentBait];
+  const activeTackleCount =
+    (s.activeChum ? 1 : 0) +
+    (ctrl.isPotionActive('luck_potion') ? 1 : 0) +
+    (ctrl.isPotionActive('speed_potion') ? 1 : 0);
 
   bottomDockEl.innerHTML = `
-    <div class="dock-top-strip">
-      <div class="style-group">
-        ${(['float', 'lure', 'bottom'] as FishingStyle[])
-          .map((st) => {
-            const meta = FISHING_STYLE_META[st];
-            return `
-              <button class="style-pill ${s.currentStyle === st ? 'active' : ''}" data-action="set-style" data-style="${st}">
-                <span>${meta.name}</span>
-                <span class="style-tag">${meta.badge}</span>
-              </button>
-            `;
-          })
-          .join('')}
-        <button class="style-pill ${s.autoFishing ? 'auto-on' : ''}" data-action="toggle-auto">
-          <span>${s.autoFishing ? '● 悠闲守竿中' : '🌙 悠闲守竿'}</span>
+    <div class="dock-clean-layout">
+      <div class="dock-left-3">
+        <button class="dock-big-btn" data-action="open-modal" data-modal="style_picker">
+          <span class="big-btn-kicker">钓法</span>
+          <span class="big-btn-val">🎣 ${activeStyleMeta.name} ▾</span>
         </button>
-        ${
-          s.autoFishing
-            ? `<button class="style-pill" style="font-size:11px;" data-action="toggle-auto-pause">
-                 ${s.autoPauseOnEpic ? '🔔 遇史诗+提醒接管' : '⚙ 全自动慢收'}
-               </button>`
-            : ''
-        }
+
+        <button class="dock-big-btn" data-action="open-modal" data-modal="tackle">
+          <span class="big-btn-kicker">饵料与打窝${activeTackleCount > 0 ? ` · ${activeTackleCount}生效` : ''}</span>
+          <span class="big-btn-val">🪱 ${currentBait.name.slice(-4)} ▾</span>
+        </button>
+
+        <button class="dock-big-btn auto-btn ${s.autoFishing ? 'auto-on' : ''}" data-action="toggle-auto">
+          <span class="big-btn-kicker">${s.autoFishing ? '自动收鱼' : '离线12h'}</span>
+          <span class="big-btn-val">${s.autoFishing ? '● 挂机中' : '🌙 挂机'}</span>
+        </button>
       </div>
 
-      <div class="consumable-strip">
-        ${BAITS.map((b) => {
-          const cnt = s.inventory.baits[b.id] || 0;
-          const active = s.currentBait === b.id;
-          return `
-            <button class="mini-chip-btn ${active ? 'active' : ''}" data-action="set-bait" data-bait="${b.id}">
-              🪝 ${b.name} <span style="color:${b.accentColor};">${b.infinite ? '∞' : `×${cnt}`}</span>
-            </button>
-          `;
-        }).join('')}
-        ${CHUMS.map((c) => {
-          const cnt = s.inventory.chums[c.id] || 0;
-          return `
-            <button class="mini-chip-btn chum-btn" data-action="throw-chum" data-id="${c.id}">
-              🫧 ${c.name.slice(0, 4)} ${cnt > 0 ? `×${cnt}` : `💰${c.cost}`}
-            </button>
-          `;
-        }).join('')}
-        ${POTIONS.map((p) => {
-          const cnt = s.inventory.potions[p.id] || 0;
-          const rem = ctrl.getPotionRemainingSec(p.id);
-          return `
-            <button class="mini-chip-btn potion-btn" data-action="use-potion" data-id="${p.id}">
-              🧪 ${p.id === 'luck_potion' ? '幸运药' : '极速药'} ${
-                rem > 0 ? `<span style="color:#6effb0;">${Math.ceil(rem / 60)}m</span>` : cnt > 0 ? `×${cnt}` : `💰${p.cost}`
-              }
-            </button>
-          `;
-        }).join('')}
-      </div>
-    </div>
-
-    <div class="dock-action-row">
-      <div class="dock-footer-note">
-        <span>持竿：<b style="color:#f5d26b;">${currentRod.name} Lv.${s.gear.rods[s.gear.equippedRod]}</b></span>
-        <span>${FISHING_STYLE_META[s.currentStyle].shortDesc}</span>
-      </div>
-      <div class="action-controls">
-        <button id="main-action-btn" class="${mainBtnClass}" data-primary-action="1">${mainBtnLabel}</button>
-        <button id="fury-burst-btn" class="fury-circle-btn ${furyReady ? 'ready' : ''}" data-action="fury-burst">
-          <span style="font-size:18px;line-height:1;">🔥</span>
-          <span id="fury-btn-text">${furyReady ? '爆气狂拉' : `${furyVal}%`}</span>
-        </button>
+      <div class="dock-right-action">
+        <div class="guide-hint">${guideText}</div>
+        <div class="action-controls">
+          <button id="main-action-btn" class="${mainBtnClass}" data-primary-action="1">${mainBtnLabel}</button>
+          <button id="fury-burst-btn" class="fury-circle-btn ${furyReady ? 'ready' : ''} ${phase === 'fighting' ? 'in-fight' : ''}" data-action="fury-burst">
+            <span style="font-size:17px;line-height:1;">🔥</span>
+            <span id="fury-btn-text">${furyReady ? '爆气' : phase === 'fighting' ? `${furyVal}%` : '爆气'}</span>
+          </button>
+        </div>
       </div>
     </div>
   `;
@@ -311,26 +320,28 @@ function renderSideRail(): void {
   const hideRailForFight = ctrl.phase === 'fighting' && window.innerWidth <= 720;
   sideRailEl.style.display = hideRailForFight ? 'none' : 'flex';
 
+  if (sideRailCollapsed) {
+    sideRailEl.innerHTML = `
+      <div class="collapsed-rail-row">
+        <button class="rate-capsule-btn" data-action="toggle-rail">
+          <span>📊 掉率与保底 ▾</span>
+        </button>
+        ${buffs
+          .map(
+            (b) =>
+              `<span class="mini-buff-badge" style="--accent:${b.accent};">${b.icon} ${b.detail}</span>`
+          )
+          .join('')}
+      </div>
+    `;
+    return;
+  }
+
   sideRailEl.innerHTML = `
-    ${
-      buffs.length > 0
-        ? `<div class="rail-card">
-             <div class="rail-title"><span>✨ 生效中 Buff 叠加</span><span>×${buffs.length}</span></div>
-             <div class="buff-list">
-               ${buffs
-                 .map(
-                   (b) =>
-                     `<span class="buff-chip" style="--accent:${b.accent};">${b.icon} ${escapeHtml(b.label)} <span class="buff-time">${b.detail}</span></span>`
-                 )
-                 .join('')}
-             </div>
-           </div>`
-        : ''
-    }
     <div class="rail-card">
       <div class="rail-title">
-        <span>📊 实时掉率 & 三重保底</span>
-        <button style="color:#9db0cc;font-size:11px;" data-action="toggle-rail">${sideRailCollapsed ? '展开 ▾' : '收起 ▴'}</button>
+        <span>📊 实时掉率与三重保底</span>
+        <button style="color:#cfd8ea;font-size:11px;font-weight:700;" data-action="toggle-rail">收起 ▴</button>
       </div>
       <div class="rate-row">
         <span class="rate-pill" style="color:${FISH_GRADES.N.color};">N ${rates.N}%</span>
@@ -340,26 +351,34 @@ function renderSideRail(): void {
         <span class="rate-pill" style="color:${FISH_GRADES.UR.color};">UR ${rates.UR}%</span>
         <span class="rate-pill" style="color:#ff85c0;">星 ${rates.starFishPct}%</span>
       </div>
+      <div class="pity-grid">
+        <div class="pity-item">
+          <span class="pity-label">🎁 秘箱保底</span>
+          <div class="pity-track"><div class="pity-fill" style="width:${(s.pity.chest / PITY_MAX.chest) * 100}%;background:#64efff;"></div></div>
+          <span class="pity-num">${s.pity.chest}/${PITY_MAX.chest}</span>
+        </div>
+        <div class="pity-item">
+          <span class="pity-label">🌟 SSR保底</span>
+          <div class="pity-track"><div class="pity-fill" style="width:${(s.pity.ssr / PITY_MAX.ssr) * 100}%;background:#ffb732;"></div></div>
+          <span class="pity-num">${s.pity.ssr}/${PITY_MAX.ssr}</span>
+        </div>
+        <div class="pity-item">
+          <span class="pity-label">🔥 UR/星鱼</span>
+          <div class="pity-track"><div class="pity-fill" style="width:${(s.pity.urStar / PITY_MAX.urStar) * 100}%;background:#ff4d8d;"></div></div>
+          <span class="pity-num">${s.pity.urStar}/${PITY_MAX.urStar}</span>
+        </div>
+      </div>
       ${
-        sideRailCollapsed
-          ? ''
-          : `<div class="pity-grid">
-               <div class="pity-item">
-                 <span class="pity-label">🎁 秘箱保底</span>
-                 <div class="pity-track"><div class="pity-fill" style="width:${(s.pity.chest / PITY_MAX.chest) * 100}%;background:#64efff;"></div></div>
-                 <span class="pity-num">${s.pity.chest}/${PITY_MAX.chest}</span>
-               </div>
-               <div class="pity-item">
-                 <span class="pity-label">🌟 SSR保底</span>
-                 <div class="pity-track"><div class="pity-fill" style="width:${(s.pity.ssr / PITY_MAX.ssr) * 100}%;background:#ffb732;"></div></div>
-                 <span class="pity-num">${s.pity.ssr}/${PITY_MAX.ssr}</span>
-               </div>
-               <div class="pity-item">
-                 <span class="pity-label">🔥 UR/星鱼</span>
-                 <div class="pity-track"><div class="pity-fill" style="width:${(s.pity.urStar / PITY_MAX.urStar) * 100}%;background:#ff4d8d;"></div></div>
-                 <span class="pity-num">${s.pity.urStar}/${PITY_MAX.urStar}</span>
-               </div>
-             </div>`
+        buffs.length > 0
+          ? `<div class="buff-list" style="margin-top:8px;">
+              ${buffs
+                .map(
+                  (b) =>
+                    `<span class="buff-chip" style="--accent:${b.accent};">${b.icon} ${escapeHtml(b.label)} <span class="buff-time">${b.detail}</span></span>`
+                )
+                .join('')}
+            </div>`
+          : ''
       }
     </div>
   `;
@@ -388,7 +407,7 @@ function updateFightHudFrame(): void {
           ${f.isShiny ? '<span style="color:#7ef9ff;font-size:12px;">✨异色</span>' : ''}
           ${f.starFish ? `<span style="color:#ff7ab8;font-size:12px;">${f.starFish.serial}</span>` : ''}
         </div>
-        <span style="font-size:12px;color:#ffd866;font-weight:800;">👑 疑似巨物 · 控线入绿区</span>
+        <span style="font-size:11px;color:#ffd866;font-weight:800;">稳在绿区控力收线</span>
       </div>
       <div class="bar-label-row">
         <span>🐟 鱼体耐力</span>
@@ -396,7 +415,7 @@ function updateFightHudFrame(): void {
       </div>
       <div class="stamina-bar"><div id="fh-stamina-fill" class="stamina-fill" style="width:${staminaPct}%;"></div></div>
       <div class="bar-label-row">
-        <span>⚡ 鱼线张力（绿区极速削耐力 + 充爆气）</span>
+        <span>⚡ 鱼线张力</span>
         <span id="fh-tension-txt">${Math.round(f.tension)}%</span>
       </div>
       <div class="tension-track">
@@ -404,13 +423,13 @@ function updateFightHudFrame(): void {
         <div id="fh-tension-marker" class="tension-marker" style="left:${f.tension}%;"></div>
       </div>
       <div class="bar-label-row">
-        <span>🔥 爆气狂拉充能（满 100% 按 E / 爆气键）</span>
+        <span>🔥 爆气充能（满 100% 按 E / 爆气键）</span>
         <span id="fh-fury-txt">${Math.floor(furyPct)}%</span>
       </div>
       <div class="fury-track"><div id="fh-fury-fill" class="fury-fill" style="width:${furyPct}%;"></div></div>
       <div class="risk-row">
-        <span id="fh-escape-txt">脱钩风险：0%</span>
-        <span id="fh-break-txt">爆线风险：0%</span>
+        <span id="fh-escape-txt">松线逃脱：0%</span>
+        <span id="fh-break-txt">过载提醒：0%</span>
       </div>
     `;
   } else {
@@ -428,33 +447,46 @@ function updateFightHudFrame(): void {
     if (tnMark) tnMark.style.left = `${f.tension.toFixed(1)}%`;
     if (tnTxt) tnTxt.textContent = `${Math.round(f.tension)}%`;
     if (fyFill) fyFill.style.width = `${furyPct.toFixed(1)}%`;
-    if (fyTxt) fyTxt.textContent = furyPct >= 100 ? '🔥 已就绪！快按爆气！' : `${Math.floor(furyPct)}%`;
-    if (escTxt) escTxt.textContent = `脱钩风险：${Math.round(f.escapeProgress)}%`;
-    if (brkTxt) brkTxt.textContent = `爆线风险：${Math.round(f.breakProgress)}%`;
+    if (fyTxt) fyTxt.textContent = furyPct >= 100 ? '🔥 已蓄满，可点击爆气！' : `${Math.floor(furyPct)}%`;
+    if (escTxt) escTxt.textContent = `松线逃脱：${Math.round(f.escapeProgress)}%`;
+    if (brkTxt) brkTxt.textContent = `过载提醒：${Math.round(f.breakProgress)}%`;
   }
 
-  // Also keep the circular Fury button live
   const furyBtn = document.getElementById('fury-burst-btn');
   const furyBtnText = document.getElementById('fury-btn-text');
   if (furyBtn && furyBtnText) {
     const isReady = furyPct >= 100;
     furyBtn.classList.toggle('ready', isReady);
-    furyBtnText.textContent = isReady ? '爆气狂拉' : `${Math.floor(furyPct)}%`;
+    furyBtnText.textContent = isReady ? '爆气' : `${Math.floor(furyPct)}%`;
   }
 }
 
-function renderModal(): void {
+function renderModal(preserveScroll = true): void {
   if (!activeModal) {
     modalLayerEl.innerHTML = '';
     return;
   }
 
-  if (activeModal === 'livewell') {
+  // Capture existing scroll positions across all scrollable containers before updating DOM
+  const savedScrolls: { top: number; left: number }[] = [];
+  if (preserveScroll) {
+    modalLayerEl.querySelectorAll<HTMLElement>('.modal-body, .appraisal-panel').forEach((el) => {
+      savedScrolls.push({ top: el.scrollTop, left: el.scrollLeft });
+    });
+  }
+
+  if (activeModal === 'sea_picker') {
+    modalLayerEl.innerHTML = renderSeaPickerModal(ctrl);
+  } else if (activeModal === 'style_picker') {
+    modalLayerEl.innerHTML = renderStylePickerModal(ctrl);
+  } else if (activeModal === 'tackle') {
+    modalLayerEl.innerHTML = renderTackleModal(ctrl);
+  } else if (activeModal === 'livewell') {
     modalLayerEl.innerHTML = renderLivewellModal(ctrl);
   } else if (activeModal === 'hall') {
     modalLayerEl.innerHTML = renderHallModal(ctrl, hallTab);
   } else if (activeModal === 'workshop') {
-    modalLayerEl.innerHTML = renderWorkshopModal(ctrl, workshopTab);
+    modalLayerEl.innerHTML = renderWorkshopModal(ctrl, workshopTab, workshopSlot);
   } else if (activeModal === 'save') {
     modalLayerEl.innerHTML = renderSaveModal(ctrl, importPreview, importError, resetConfirming);
     bindSaveFileInput();
@@ -465,7 +497,8 @@ function renderModal(): void {
     modalLayerEl.innerHTML = renderAppraisalModal(
       pendingAppraisal.record,
       pendingAppraisal.bonusChest,
-      alreadyMounted
+      alreadyMounted,
+      appraisalAutoCloseSec
     );
   } else if (activeModal === 'chest_result' && pendingChestResult) {
     modalLayerEl.innerHTML = renderChestResultModal(
@@ -481,12 +514,23 @@ function renderModal(): void {
   } else if (activeModal === 'offline' && pendingOffline) {
     modalLayerEl.innerHTML = renderOfflineModal(pendingOffline);
   }
+
+  // Restore scroll positions synchronously so background catches NEVER jump scroll back to top!
+  if (preserveScroll && savedScrolls.length > 0) {
+    modalLayerEl.querySelectorAll<HTMLElement>('.modal-body, .appraisal-panel').forEach((el, idx) => {
+      const pos = savedScrolls[idx];
+      if (pos) {
+        el.scrollTop = pos.top;
+        el.scrollLeft = pos.left;
+      }
+    });
+  }
 }
 
 function runAppraisalRollAnimation(): void {
   const nodes = modalLayerEl.querySelectorAll<HTMLElement>('[data-roll-target]');
   const start = performance.now();
-  const duration = 680;
+  const duration = 620;
   function step(now: number): void {
     const t = Math.min(1, (now - start) / duration);
     const eased = 1 - Math.pow(1 - t, 3);
@@ -574,7 +618,7 @@ window.addEventListener('keyup', (e) => {
 });
 
 function closeModal(): void {
-  // If user closes appraisal without selling/mounting, safely store to livewell so nothing is lost!
+  stopAppraisalAutoClose();
   if (activeModal === 'appraisal' && pendingAppraisal) {
     if (!pendingAppraisal.record.sold && !pendingAppraisal.record.inLivewell) {
       ctrl.storeCatchToLivewell(pendingAppraisal.record);
@@ -585,29 +629,29 @@ function closeModal(): void {
   importPreview = null;
   importError = null;
   resetConfirming = false;
-  renderModal();
+  renderModal(false);
   renderHud();
 }
 
 async function openRecordPoster(record: CatchRecord): Promise<void> {
-  showToast('正在渲染 1200×720 黑金像素巨物鉴证海报…', 'info');
+  showToast('正在生成渔获记录图…', 'info');
   const dataUrl = await generateTrophyPosterDataUrl(record);
   pendingPoster = {
     dataUrl,
     filename: `trophy-angler-${record.fishId}-${record.weightKg}kg.png`,
-    title: '1200×720 巨物鉴证炫耀海报 PNG'
+    title: '神竿钓王 · 渔获记录'
   };
   activeModal = 'poster';
   renderModal();
 }
 
 async function openLivewellPoster(): Promise<void> {
-  showToast('正在生成本轮爆护长战报 PNG…', 'info');
+  showToast('正在生成本轮渔护记录图…', 'info');
   const dataUrl = await generateLivewellReportDataUrl(ctrl.state, ctrl.getLiveGradeRates());
   pendingPoster = {
     dataUrl,
     filename: `trophy-angler-livewell-${Date.now()}.png`,
-    title: '本轮爆护战报长图 PNG'
+    title: '神竿钓王 · 渔护记录'
   };
   activeModal = 'poster';
   renderModal();
@@ -639,7 +683,7 @@ root.addEventListener('click', (e) => {
       importPreview = null;
       importError = null;
       resetConfirming = false;
-      renderModal();
+      renderModal(false);
       break;
     }
     case 'open-livewell-from-offline':
@@ -647,59 +691,86 @@ root.addEventListener('click', (e) => {
       activeModal = 'livewell';
       renderModal();
       break;
-    case 'switch-sea':
-      ctrl.switchSea(target.dataset.sea as SeaId);
+    case 'pick-sea':
+    case 'switch-sea': {
+      const seaId = target.dataset.sea as SeaId;
+      const before = ctrl.state.currentSea;
+      ctrl.switchSea(seaId);
+      if (ctrl.state.currentSea === seaId && activeModal === 'sea_picker') {
+        if (before !== seaId || ctrl.state.unlockedSeas.includes(seaId)) {
+          closeModal();
+        }
+      }
       break;
+    }
+    case 'pick-style':
     case 'set-style':
       ctrl.setStyle(target.dataset.style as FishingStyle);
+      if (activeModal === 'style_picker') {
+        closeModal();
+      }
       break;
     case 'set-bait':
       ctrl.setBait(target.dataset.bait as BaitId);
+      if (activeModal === 'tackle') renderModal(true);
       break;
     case 'toggle-auto':
       ctrl.toggleAutoFishing();
+      if (activeModal === 'style_picker') renderModal(true);
       break;
     case 'toggle-auto-pause':
       ctrl.toggleAutoPauseOnEpic();
+      if (activeModal === 'style_picker') renderModal(true);
       break;
     case 'toggle-sound':
       ctrl.toggleSound();
       break;
     case 'toggle-rail':
       sideRailCollapsed = !sideRailCollapsed;
-      renderHud();
+      renderSideRail();
       break;
     case 'throw-chum':
       ctrl.throwChum(target.dataset.id as ChumId);
+      if (activeModal === 'tackle' || activeModal === 'workshop') renderModal(true);
       break;
     case 'buy-chum':
       ctrl.buyChum(target.dataset.id as ChumId);
+      if (activeModal === 'tackle' || activeModal === 'workshop') renderModal(true);
       break;
     case 'buy-bait':
       ctrl.buyBaitPack(target.dataset.id as BaitId);
+      if (activeModal === 'tackle' || activeModal === 'workshop') renderModal(true);
       break;
     case 'buy-potion':
       ctrl.buyPotion(target.dataset.id as PotionId);
+      if (activeModal === 'tackle' || activeModal === 'workshop') renderModal(true);
       break;
     case 'use-potion':
       ctrl.useOrBuyPotion(target.dataset.id as PotionId);
+      if (activeModal === 'tackle' || activeModal === 'workshop') renderModal(true);
       break;
     case 'fury-burst':
       ctrl.triggerFuryBurst();
       break;
     case 'hall-tab':
       hallTab = target.dataset.tab as typeof hallTab;
-      renderModal();
+      renderModal(false);
       break;
     case 'workshop-tab':
       workshopTab = target.dataset.tab as typeof workshopTab;
-      renderModal();
+      renderModal(false);
+      break;
+    case 'loadout-slot':
+      workshopSlot = target.dataset.slot as typeof workshopSlot;
+      renderModal(true);
       break;
     case 'equip-gear':
-      ctrl.equipGear(target.dataset.slot as 'rod' | 'reel' | 'line', target.dataset.id!);
+      ctrl.equipGear(target.dataset.slot as 'rod' | 'reel' | 'line' | 'charm', target.dataset.id!);
+      if (activeModal === 'workshop') renderModal(true);
       break;
     case 'upgrade-gear':
-      ctrl.unlockOrUpgradeGear(target.dataset.slot as 'rod' | 'reel' | 'line', target.dataset.id!);
+      ctrl.unlockOrUpgradeGear(target.dataset.slot as 'rod' | 'reel' | 'line' | 'charm', target.dataset.id!);
+      if (activeModal === 'workshop') renderModal(true);
       break;
     case 'open-chest': {
       const tier = target.dataset.tier as ChestTier;
@@ -720,27 +791,30 @@ root.addEventListener('click', (e) => {
       void openLivewellPoster();
       break;
     case 'appraisal-livewell':
+      stopAppraisalAutoClose();
       if (pendingAppraisal) {
         ctrl.storeCatchToLivewell(pendingAppraisal.record);
         pendingAppraisal = null;
         activeModal = null;
-        renderModal();
+        renderModal(false);
         renderHud();
       }
       break;
     case 'appraisal-sell':
+      stopAppraisalAutoClose();
       if (pendingAppraisal) {
         ctrl.sellCatchRecord(pendingAppraisal.record);
         pendingAppraisal = null;
         activeModal = null;
-        renderModal();
+        renderModal(false);
         renderHud();
       }
       break;
     case 'appraisal-mount':
+      stopAppraisalAutoClose();
       if (pendingAppraisal) {
         ctrl.mountToTrophyWall(pendingAppraisal.record);
-        renderModal();
+        renderModal(true);
       }
       break;
     case 'appraisal-poster':
@@ -768,19 +842,19 @@ root.addEventListener('click', (e) => {
     case 'download-poster':
       if (pendingPoster) {
         triggerDownloadDataUrl(pendingPoster.dataUrl, target.dataset.filename || 'trophy-angler.png');
-        showToast('高清 PNG 海报已触发下载！', 'gold');
+        showToast('记录图已开始下载。', 'gold');
       }
       break;
     case 'copy-save-code': {
       const code = exportSaveCode(ctrl.state);
       navigator.clipboard
         ?.writeText(code)
-        .then(() => showToast('已复制 ANGLER1: 存档码到剪贴板！', 'gold'))
+        .then(() => showToast('已复制 ANGLER1: 存档码到剪贴板。', 'gold'))
         .catch(() => {
           const ta = document.getElementById('export-save-code') as HTMLTextAreaElement | null;
           ta?.select();
           document.execCommand('copy');
-          showToast('已复制存档码！', 'gold');
+          showToast('已复制存档码。', 'gold');
         });
       break;
     }
@@ -790,7 +864,7 @@ root.addEventListener('click', (e) => {
       const url = URL.createObjectURL(blob);
       triggerDownloadDataUrl(url, `trophy-angler-save-${Date.now()}.json`);
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast('已导出 ANGLER1 校验存档 .json 文件！', 'gold');
+      showToast('已导出 ANGLER1 存档 .json 文件。', 'gold');
       break;
     }
     case 'parse-import-code': {
@@ -813,7 +887,7 @@ root.addEventListener('click', (e) => {
         importError = null;
         activeModal = null;
         renderModal();
-        showToast('存档导入成功！欢迎回归神竿钓王！', 'epic');
+        showToast('存档导入成功，欢迎回到钓场。', 'gold');
       }
       break;
     case 'ask-reset':
@@ -829,7 +903,7 @@ root.addEventListener('click', (e) => {
       resetConfirming = false;
       activeModal = null;
       renderModal();
-      showToast('已重置为初始新档。', 'info');
+      showToast('已重置为初始进度。', 'info');
       break;
   }
 });

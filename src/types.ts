@@ -28,6 +28,7 @@ export type ChestTier = 'silver' | 'gold' | 'legendary';
 export type RodTierId = 'bamboo' | 'carbon' | 'gilded' | 'magma' | 'astral';
 export type ReelTierId = 'wood_reel' | 'alloy_reel' | 'turbo_reel' | 'titan_reel' | 'quantum_reel';
 export type LineTierId = 'nylon' | 'braid' | 'fluoro' | 'kevlar' | 'starthread';
+export type CharmTierId = 'reed_float' | 'lume_float' | 'lucky_bell' | 'star_pendant';
 
 export interface RarityMeta {
   id: RarityId;
@@ -206,16 +207,23 @@ export interface BaitConfig {
 
 export interface GearItemConfig {
   id: string;
-  slot: 'rod' | 'reel' | 'line';
+  slot: 'rod' | 'reel' | 'line' | 'charm';
   tier: number;
   name: string;
+  perkTag: string;
   power: number;
   tensionBonus: number;
   reelSpeedBonus: number;
   rarityLuck: number;
   furyGainBonus: number;
+  lureBonus?: number;
+  deepBonus?: number;
+  coinBonus?: number;
+  starShinyBonus?: number;
+  perfectHookBonus?: number;
   unlockCoins: number;
   upgradeCostBase: number;
+  rodSpriteKey?: 'bamboo' | 'carbon' | 'gilded' | 'abyssal';
   rodPalette?: {
     shaft: string;
     shaftHighlight: string;
@@ -298,9 +306,11 @@ export interface SaveState {
     equippedRod: RodTierId;
     equippedReel: ReelTierId;
     equippedLine: LineTierId;
+    equippedCharm: CharmTierId;
     rods: Record<RodTierId, number>;
     reels: Record<ReelTierId, number>;
     lines: Record<LineTierId, number>;
+    charms: Record<CharmTierId, number>;
   };
   livewell: LivewellState;
   starVault: StarFishCatch[]; // permanent top numbered star fish collection (max 60)
