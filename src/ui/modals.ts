@@ -958,7 +958,8 @@ export function renderAppraisalModal(
   record: CatchRecord,
   bonusChest: ChestTier | null,
   alreadyMounted: boolean,
-  autoCloseSec: number | null
+  autoCloseSec: number | null,
+  isReviewMode = false
 ): string {
   const sp = FISH_MAP[record.fishId];
   const rm = RARITIES[record.rarity];
@@ -1012,11 +1013,11 @@ export function renderAppraisalModal(
           <div class="metrics-4">
             <div class="metric-box">
               <div class="m-label">实测体重</div>
-              <div class="m-val" style="color:#ffd866;" data-roll-target="${record.weightKg.toFixed(1)}" data-roll-suffix=" kg">0.0 kg</div>
+              <div class="m-val" style="color:#ffd866;" data-roll-target="${record.weightKg.toFixed(1)}" data-roll-suffix=" kg">${record.weightKg.toFixed(1)} kg</div>
             </div>
             <div class="metric-box">
               <div class="m-label">实测体长</div>
-              <div class="m-val" style="color:#6ef0ff;" data-roll-target="${record.lengthCm.toFixed(1)}" data-roll-suffix=" cm">0.0 cm</div>
+              <div class="m-val" style="color:#6ef0ff;" data-roll-target="${record.lengthCm.toFixed(1)}" data-roll-suffix=" cm">${record.lengthCm.toFixed(1)} cm</div>
             </div>
             <div class="metric-box">
               <div class="m-label">渔获估值</div>
@@ -1029,9 +1030,25 @@ export function renderAppraisalModal(
           </div>
 
           <div class="appraisal-actions">
-            <button class="btn-emerald" data-action="appraisal-livewell">📦 收入渔护</button>
-            <button class="btn-outline" data-action="appraisal-mount">${alreadyMounted ? '✓ 已挂标本墙' : '🖼 挂标本墙'}</button>
-            <button class="btn-gold" data-action="appraisal-sell">💰 直接售卖 (+${(record.valueCoins + (sf ? sf.valueCoins : 0)).toLocaleString()})</button>
+            ${
+              isReviewMode || record.sold || record.inLivewell
+                ? `
+                  <span style="font-size:12px;color:#9db0cc;display:inline-flex;align-items:center;padding:0 8px;">
+                    ${record.sold ? '✓ 已售出' : '✓ 已收入渔护'}
+                  </span>
+                  ${
+                    !record.sold
+                      ? `<button class="btn-outline" data-action="appraisal-mount">${alreadyMounted ? '✓ 已挂标本墙' : '🖼 挂标本墙'}</button>`
+                      : ''
+                  }
+                  <button class="btn-gold" data-action="close-modal">收起详情</button>
+                `
+                : `
+                  <button class="btn-emerald" data-action="appraisal-livewell">📦 收入渔护</button>
+                  <button class="btn-outline" data-action="appraisal-mount">${alreadyMounted ? '✓ 已挂标本墙' : '🖼 挂标本墙'}</button>
+                  <button class="btn-gold" data-action="appraisal-sell">💰 直接售卖 (+${(record.valueCoins + (sf ? sf.valueCoins : 0)).toLocaleString()})</button>
+                `
+            }
           </div>
           ${
             autoCloseSec !== null

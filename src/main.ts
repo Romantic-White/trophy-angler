@@ -513,7 +513,8 @@ function renderModal(preserveScroll = true): void {
       pendingAppraisal.record,
       pendingAppraisal.bonusChest,
       alreadyMounted,
-      appraisalAutoCloseSec
+      appraisalAutoCloseSec,
+      Boolean(pendingAppraisal.record.sold || pendingAppraisal.record.inLivewell)
     );
   } else if (activeModal === 'chest_result' && pendingChestResult) {
     modalLayerEl.innerHTML = renderChestResultModal(
@@ -703,7 +704,7 @@ root.addEventListener('click', (e) => {
     case 'reopen-last-catch':
       if (lastCaughtRecord) {
         pendingAppraisal = { record: lastCaughtRecord, bonusChest: null };
-        appraisalOpenedAt = performance.now();
+        appraisalOpenedAt = 0;
         appraisalAutoCloseSec = null;
         activeModal = 'appraisal';
         renderModal(false);
