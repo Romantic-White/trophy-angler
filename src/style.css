@@ -89,14 +89,28 @@ button {
   pointer-events: auto;
 }
 
-.brand-group {
+.hud-bar-main {
+  display: contents;
+}
+
+.hud-stats-compact {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-width: 0;
+  gap: 7px;
+  order: 3;
+  flex-shrink: 0;
+}
+
+.hud-nav-icons {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  order: 4;
+  flex-shrink: 0;
 }
 
 .brand-badge {
+  order: 1;
   display: flex;
   flex-direction: column;
   padding: 5px 10px;
@@ -122,11 +136,14 @@ button {
 }
 
 .sea-tabs {
+  order: 2;
   display: flex;
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
   padding-bottom: 2px;
+  margin-right: auto;
+  min-width: 0;
 }
 
 .sea-tabs::-webkit-scrollbar {
@@ -1164,48 +1181,128 @@ button {
   display: block;
 }
 
-/* ===== Mobile Vertical Adaptation (390x844 and under) ===== */
-@media (max-width: 760px) {
+/* ===== Mobile Vertical Adaptation (<=720px, zero impact on desktop 1280x800) ===== */
+@media (max-width: 720px) {
   .top-hud {
     flex-direction: column;
     align-items: stretch;
     gap: 6px;
-    padding: 8px 10px;
+    padding: 6px 8px;
   }
 
-  .brand-group {
+  /* Row 1: Compact title/coins/power on left + full 5 action icons inside 390px on right */
+  .hud-bar-main {
+    display: flex;
+    align-items: center;
     justify-content: space-between;
+    gap: 4px;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
   }
 
   .brand-badge {
-    padding: 4px 8px;
+    order: 0;
+    padding: 3px 5px;
+    border-width: 1px;
   }
 
   .brand-title {
-    font-size: 13px;
+    font-size: 11px;
+    letter-spacing: 0;
+    white-space: nowrap;
   }
 
-  .hud-right {
-    justify-content: space-between;
-    overflow-x: auto;
-    scrollbar-width: none;
-    gap: 5px;
-  }
-
-  .hud-right::-webkit-scrollbar {
+  .brand-en,
+  .brand-sub {
     display: none;
   }
 
-  .stat-pill,
-  .nav-btn {
-    padding: 5px 8px;
+  .hud-stats-compact {
+    order: 1;
+    gap: 3px;
+    flex-shrink: 1;
+    min-width: 0;
+  }
+
+  .hud-stats-compact .stat-pill {
+    padding: 3px 5px;
+    font-size: 10px;
+    gap: 2px;
+  }
+
+  .hud-nav-icons {
+    order: 2;
+    gap: 3px;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  .hud-nav-icons .nav-btn {
+    position: relative;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 2px 4px;
+    min-width: 30px;
+    height: 30px;
+    font-size: 12px;
+    line-height: 1;
+    gap: 1px;
+  }
+
+  .hud-nav-icons .nav-ico {
+    font-size: 12px;
+    line-height: 1;
+  }
+
+  .hud-nav-icons .nav-lbl {
+    font-size: 9px;
+    line-height: 1;
+    font-weight: 700;
+  }
+
+  .hud-nav-icons .nav-btn.icon-only-mobile {
+    min-width: 28px;
+    padding: 2px;
+    font-size: 13px;
+  }
+
+  .hud-nav-icons .badge-dot {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    font-size: 9px;
+  }
+
+  /* Row 2: Dedicated horizontally scrollable 4-sea selector bar */
+  .sea-tabs {
+    order: 3;
+    width: 100%;
+    margin-right: 0;
+    gap: 5px;
+    padding-bottom: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .sea-btn {
+    padding: 4px 8px;
     font-size: 11px;
+    flex-shrink: 0;
+  }
+
+  .sea-btn .sea-req {
+    font-size: 9.5px;
   }
 
   .side-rail {
-    top: 104px;
-    left: 10px;
-    right: 10px;
+    top: 90px;
+    left: 8px;
+    right: 8px;
     max-width: none;
   }
 
@@ -1233,7 +1330,7 @@ button {
   }
 
   .fight-hud {
-    top: 108px;
+    top: 90px;
     padding: 8px 10px;
   }
 
@@ -1261,13 +1358,13 @@ button {
   .main-action-btn {
     flex: 1;
     min-width: 0;
-    height: 56px;
-    font-size: 16px;
+    height: 54px;
+    font-size: 15px;
   }
 
   .fury-circle-btn {
-    width: 60px;
-    height: 60px;
+    width: 58px;
+    height: 58px;
   }
 
   .dock-footer-note {

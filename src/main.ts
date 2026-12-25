@@ -111,9 +111,13 @@ const initialSave = loadLocalSave();
 const ctrl = new GameController(initialSave, fishingCanvas, {
   onStateChange: () => {
     renderHud();
-    if (activeModal && activeModal !== 'appraisal' && activeModal !== 'poster') {
+    // Only refresh modals whose live numbers genuinely change in background (avoid destroying user input or mid-click DOM)
+    if (activeModal === 'livewell' || activeModal === 'workshop') {
       renderModal();
     }
+  },
+  onBuffTick: () => {
+    renderSideRail();
   },
   onToast: showToast,
   onCatchAppraisal: (record, bonusChest) => {
@@ -144,111 +148,55 @@ const ctrl = new GameController(initialSave, fishingCanvas, {
 function renderHud(): void {
   const s = ctrl.state;
   const power = computeGearPower(s);
-  const rates = ctrl.getLiveGradeRates();
-  const buffs = ctrl.getActiveBuffs();
   const lwCount = s.livewell.totalCaught;
   const totalChests =
     (s.inventory.chests.silver || 0) +
     (s.inventory.chests.gold || 0) +
     (s.inventory.chests.legendary || 0);
 
-  // 1. Top HUD
+  // 1. Top HUD (Desktop: single row; Mobile <=720px: Row 1 stats+icons within 390px, Row 2 scrollable seas)
   hudTopEl.innerHTML = `
-    <div class="brand-group">
+    <div class="hud-bar-main">
       <div class="brand-badge">
-        <span class="brand-title">神竿钓王 · TROPHY ANGLER</span>
+        <span class="brand-title">神竿钓王<span class="brand-en"> · TROPHY ANGLER</span></span>
         <span class="brand-sub">${APP_VERSION} · ${AUTHOR_SIGNATURE}</span>
       </div>
-      <div class="sea-tabs">
-        ${SEAS.map((sea) => {
-          const unlocked = s.unlockedSeas.includes(sea.id);
-          const isActive = s.currentSea === sea.id;
-          return `
-            <button class="sea-btn ${isActive ? 'active' : ''} ${unlocked ? '' : 'locked'}" data-action="switch-sea" data-sea="${sea.id}">
-              <span class="sea-name">${unlocked ? '' : '🔒 '}${sea.name}</span>
-              <span class="sea-req">${
-                unlocked
-                  ? sea.subtitle.split('·')[0].trim()
-                  : `战力${sea.unlockPower} 或 💰${sea.unlockCoins}`
-              }</span>
-            </button>
-          `;
-        }).join('')}
+      <div class="hud-stats-compact">
+        <div class="stat-pill coins">💰 ${s.coins.toLocaleString()}</div>
+        <div class="stat-pill power">⚔ ${power}</div>
+      </div>
+      <div class="hud-nav-icons">
+        <button class="nav-btn livewell-btn" data-action="open-modal" data-modal="livewell">
+          <span class="nav-ico">📦</span><span class="nav-lbl">渔护</span>${lwCount > 0 ? `<span class="badge-dot" style="background:#1bc97a;color:#061a10;">${lwCount}</span>` : ''}
+        </button>
+        <button class="nav-btn" data-action="open-modal" data-modal="hall"><span class="nav-ico">🏆</span><span class="nav-lbl">展厅</span></button>
+        <button class="nav-btn" data-action="open-modal" data-modal="workshop">
+          <span class="nav-ico">⚒</span><span class="nav-lbl">工坊</span>${totalChests > 0 ? `<span class="badge-dot">${totalChests}</span>` : ''}
+        </button>
+        <button class="nav-btn icon-only-mobile" data-action="toggle-sound">${s.soundEnabled ? '🔊' : '🔇'}</button>
+        <button class="nav-btn icon-only-mobile" data-action="open-modal" data-modal="save">💾</button>
       </div>
     </div>
-
-    <div class="hud-right">
-      <div class="stat-pill coins">💰 ${s.coins.toLocaleString()}</div>
-      <div class="stat-pill power">⚔ ${power}</div>
-      <button class="nav-btn livewell-btn" data-action="open-modal" data-modal="livewell">
-        📦 渔护 ${lwCount > 0 ? `<span class="badge-dot" style="background:#1bc97a;color:#061a10;">${lwCount}</span>` : ''}
-      </button>
-      <button class="nav-btn" data-action="open-modal" data-modal="hall">🏆 展厅</button>
-      <button class="nav-btn" data-action="open-modal" data-modal="workshop">
-        ⚒ 工坊 ${totalChests > 0 ? `<span class="badge-dot">${totalChests}</span>` : ''}
-      </button>
-      <button class="nav-btn" data-action="toggle-sound">${s.soundEnabled ? '🔊' : '🔇'}</button>
-      <button class="nav-btn" data-action="open-modal" data-modal="save">💾</button>
+    <div class="sea-tabs">
+      ${SEAS.map((sea) => {
+        const unlocked = s.unlockedSeas.includes(sea.id);
+        const isActive = s.currentSea === sea.id;
+        return `
+          <button class="sea-btn ${isActive ? 'active' : ''} ${unlocked ? '' : 'locked'}" data-action="switch-sea" data-sea="${sea.id}">
+            <span class="sea-name">${unlocked ? '' : '🔒 '}${sea.name}</span>
+            <span class="sea-req">${
+              unlocked
+                ? sea.subtitle.split('·')[0].trim()
+                : `战力${sea.unlockPower} 或 💰${sea.unlockCoins}`
+            }</span>
+          </button>
+        `;
+      }).join('')}
     </div>
   `;
 
   // 2. Left Side Rail (Buffs + Live Rates + Triple Pity)
-  // Hide during active fight on narrow screens so fight HUD stays crystal clear
-  const hideRailForFight = ctrl.phase === 'fighting' && window.innerWidth < 760;
-  sideRailEl.style.display = hideRailForFight ? 'none' : 'flex';
-
-  sideRailEl.innerHTML = `
-    ${
-      buffs.length > 0
-        ? `<div class="rail-card">
-             <div class="rail-title"><span>✨ 生效中 Buff 叠加</span><span>×${buffs.length}</span></div>
-             <div class="buff-list">
-               ${buffs
-                 .map(
-                   (b) =>
-                     `<span class="buff-chip" style="--accent:${b.accent};">${b.icon} ${escapeHtml(b.label)} <span class="buff-time">${b.detail}</span></span>`
-                 )
-                 .join('')}
-             </div>
-           </div>`
-        : ''
-    }
-    <div class="rail-card">
-      <div class="rail-title">
-        <span>📊 实时掉率 & 三重保底</span>
-        <button style="color:#9db0cc;font-size:11px;" data-action="toggle-rail">${sideRailCollapsed ? '展开 ▾' : '收起 ▴'}</button>
-      </div>
-      <div class="rate-row">
-        <span class="rate-pill" style="color:${FISH_GRADES.N.color};">N ${rates.N}%</span>
-        <span class="rate-pill" style="color:${FISH_GRADES.R.color};">R ${rates.R}%</span>
-        <span class="rate-pill" style="color:${FISH_GRADES.SR.color};">SR ${rates.SR}%</span>
-        <span class="rate-pill" style="color:${FISH_GRADES.SSR.color};">SSR ${rates.SSR}%</span>
-        <span class="rate-pill" style="color:${FISH_GRADES.UR.color};">UR ${rates.UR}%</span>
-        <span class="rate-pill" style="color:#ff85c0;">星 ${rates.starFishPct}%</span>
-      </div>
-      ${
-        sideRailCollapsed
-          ? ''
-          : `<div class="pity-grid">
-               <div class="pity-item">
-                 <span class="pity-label">🎁 秘箱保底</span>
-                 <div class="pity-track"><div class="pity-fill" style="width:${(s.pity.chest / PITY_MAX.chest) * 100}%;background:#64efff;"></div></div>
-                 <span class="pity-num">${s.pity.chest}/${PITY_MAX.chest}</span>
-               </div>
-               <div class="pity-item">
-                 <span class="pity-label">🌟 SSR保底</span>
-                 <div class="pity-track"><div class="pity-fill" style="width:${(s.pity.ssr / PITY_MAX.ssr) * 100}%;background:#ffb732;"></div></div>
-                 <span class="pity-num">${s.pity.ssr}/${PITY_MAX.ssr}</span>
-               </div>
-               <div class="pity-item">
-                 <span class="pity-label">🔥 UR/星鱼</span>
-                 <div class="pity-track"><div class="pity-fill" style="width:${(s.pity.urStar / PITY_MAX.urStar) * 100}%;background:#ff4d8d;"></div></div>
-                 <span class="pity-num">${s.pity.urStar}/${PITY_MAX.urStar}</span>
-               </div>
-             </div>`
-      }
-    </div>
-  `;
+  renderSideRail();
 
   // 3. Bottom Action Dock
   const phase = ctrl.phase;
@@ -354,6 +302,67 @@ function renderHud(): void {
   `;
 
   bindMainActionButton();
+}
+
+function renderSideRail(): void {
+  const s = ctrl.state;
+  const rates = ctrl.getLiveGradeRates();
+  const buffs = ctrl.getActiveBuffs();
+  const hideRailForFight = ctrl.phase === 'fighting' && window.innerWidth <= 720;
+  sideRailEl.style.display = hideRailForFight ? 'none' : 'flex';
+
+  sideRailEl.innerHTML = `
+    ${
+      buffs.length > 0
+        ? `<div class="rail-card">
+             <div class="rail-title"><span>✨ 生效中 Buff 叠加</span><span>×${buffs.length}</span></div>
+             <div class="buff-list">
+               ${buffs
+                 .map(
+                   (b) =>
+                     `<span class="buff-chip" style="--accent:${b.accent};">${b.icon} ${escapeHtml(b.label)} <span class="buff-time">${b.detail}</span></span>`
+                 )
+                 .join('')}
+             </div>
+           </div>`
+        : ''
+    }
+    <div class="rail-card">
+      <div class="rail-title">
+        <span>📊 实时掉率 & 三重保底</span>
+        <button style="color:#9db0cc;font-size:11px;" data-action="toggle-rail">${sideRailCollapsed ? '展开 ▾' : '收起 ▴'}</button>
+      </div>
+      <div class="rate-row">
+        <span class="rate-pill" style="color:${FISH_GRADES.N.color};">N ${rates.N}%</span>
+        <span class="rate-pill" style="color:${FISH_GRADES.R.color};">R ${rates.R}%</span>
+        <span class="rate-pill" style="color:${FISH_GRADES.SR.color};">SR ${rates.SR}%</span>
+        <span class="rate-pill" style="color:${FISH_GRADES.SSR.color};">SSR ${rates.SSR}%</span>
+        <span class="rate-pill" style="color:${FISH_GRADES.UR.color};">UR ${rates.UR}%</span>
+        <span class="rate-pill" style="color:#ff85c0;">星 ${rates.starFishPct}%</span>
+      </div>
+      ${
+        sideRailCollapsed
+          ? ''
+          : `<div class="pity-grid">
+               <div class="pity-item">
+                 <span class="pity-label">🎁 秘箱保底</span>
+                 <div class="pity-track"><div class="pity-fill" style="width:${(s.pity.chest / PITY_MAX.chest) * 100}%;background:#64efff;"></div></div>
+                 <span class="pity-num">${s.pity.chest}/${PITY_MAX.chest}</span>
+               </div>
+               <div class="pity-item">
+                 <span class="pity-label">🌟 SSR保底</span>
+                 <div class="pity-track"><div class="pity-fill" style="width:${(s.pity.ssr / PITY_MAX.ssr) * 100}%;background:#ffb732;"></div></div>
+                 <span class="pity-num">${s.pity.ssr}/${PITY_MAX.ssr}</span>
+               </div>
+               <div class="pity-item">
+                 <span class="pity-label">🔥 UR/星鱼</span>
+                 <div class="pity-track"><div class="pity-fill" style="width:${(s.pity.urStar / PITY_MAX.urStar) * 100}%;background:#ff4d8d;"></div></div>
+                 <span class="pity-num">${s.pity.urStar}/${PITY_MAX.urStar}</span>
+               </div>
+             </div>`
+      }
+    </div>
+  `;
 }
 
 function updateFightHudFrame(): void {
@@ -610,8 +619,10 @@ root.addEventListener('click', (e) => {
   const target = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-action], [data-close-modal]');
   if (!target) return;
 
-  if (target.dataset.closeModal === '1' && e.target === target) {
-    closeModal();
+  if (target.dataset.closeModal === '1') {
+    if (e.target === target) {
+      closeModal();
+    }
     return;
   }
 
@@ -752,6 +763,7 @@ root.addEventListener('click', (e) => {
     }
     case 'remove-wall':
       ctrl.removeFromTrophyWall(target.dataset.uid!);
+      renderModal();
       break;
     case 'download-poster':
       if (pendingPoster) {

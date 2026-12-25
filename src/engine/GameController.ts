@@ -65,6 +65,7 @@ export interface OfflineSummary {
 
 export interface GameEvents {
   onStateChange: () => void;
+  onBuffTick?: () => void;
   onToast: (message: string, tone?: 'gold' | 'info' | 'danger' | 'epic') => void;
   onCatchAppraisal: (record: CatchRecord, bonusChest: ChestTier | null) => void;
   onAutoEpicAlert: (fight: ActiveFishFight) => void;
@@ -1103,13 +1104,15 @@ export class GameController {
       this.lureCooldown = Math.max(0, this.lureCooldown - safeDt);
     }
 
-    // Periodic buff expiry & weather event spawn check
+    // Periodic buff expiry & weather event spawn check (lightweight tick without resetting modals)
     this.uiTickTimer += safeDt;
     if (this.uiTickTimer >= 1.0) {
       this.uiTickTimer = 0;
       const expired = this.cleanupExpiredBuffs();
-      if (expired || this.getActiveBuffs().length > 0) {
+      if (expired) {
         this.events.onStateChange();
+      } else if (this.getActiveBuffs().length > 0) {
+        this.events.onBuffTick?.();
       }
     }
 

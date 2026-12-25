@@ -127,7 +127,7 @@ export function renderLivewellModal(ctrl: GameController): string {
 
   return `
     <div class="modal-backdrop" data-close-modal="1">
-      <div class="modal-panel" onclick="event.stopPropagation()">
+      <div class="modal-panel">
         <div class="modal-header">
           <div class="modal-title">📦 本轮渔护状态 · 爆护战报面板</div>
           <button class="modal-close-btn" data-action="close-modal">✕</button>
@@ -372,7 +372,7 @@ export function renderHallModal(
 
   return `
     <div class="modal-backdrop" data-close-modal="1">
-      <div class="modal-panel" onclick="event.stopPropagation()">
+      <div class="modal-panel">
         <div class="modal-header">
           <div class="modal-title">🏆 巨物标本展厅 · 图鉴与星鱼殿堂</div>
           <button class="modal-close-btn" data-action="close-modal">✕</button>
@@ -553,7 +553,7 @@ export function renderWorkshopModal(
 
   return `
     <div class="modal-backdrop" data-close-modal="1">
-      <div class="modal-panel" onclick="event.stopPropagation()">
+      <div class="modal-panel">
         <div class="modal-header">
           <div class="modal-title">⚒ 渔具工坊 & 深海开箱 · 💰 ${s.coins.toLocaleString()}</div>
           <button class="modal-close-btn" data-action="close-modal">✕</button>
@@ -658,7 +658,7 @@ export function renderChestResultModal(tier: ChestTier, rewards: ChestReward[]):
   const cfg = CHEST_MAP[tier];
   return `
     <div class="modal-backdrop" data-close-modal="1">
-      <div class="modal-panel narrow" onclick="event.stopPropagation()">
+      <div class="modal-panel narrow">
         <div class="modal-header">
           <div class="modal-title" style="color:${cfg.accent};">🎁 ${cfg.name} 开箱出货结果（×${rewards.length}）</div>
           <button class="modal-close-btn" data-action="close-modal">✕</button>
@@ -696,7 +696,7 @@ export function renderSaveModal(
   const code = exportSaveCode(ctrl.state);
   return `
     <div class="modal-backdrop" data-close-modal="1">
-      <div class="modal-panel narrow" onclick="event.stopPropagation()">
+      <div class="modal-panel narrow">
         <div class="modal-header">
           <div class="modal-title">💾 跨浏览器 / 手机端存档管理</div>
           <button class="modal-close-btn" data-action="close-modal">✕</button>
@@ -770,7 +770,7 @@ export function renderSaveModal(
 export function renderPosterModal(dataUrl: string, filename: string, titleText: string): string {
   return `
     <div class="modal-backdrop" data-close-modal="1">
-      <div class="modal-panel" style="width:min(860px,100%);" onclick="event.stopPropagation()">
+      <div class="modal-panel" style="width:min(860px,100%);">
         <div class="modal-header">
           <div class="modal-title">📸 ${escapeHtml(titleText)}</div>
           <button class="modal-close-btn" data-action="close-modal">✕</button>
@@ -799,7 +799,7 @@ export function renderOfflineModal(summary: OfflineSummary): string {
 
   return `
     <div class="modal-backdrop" data-close-modal="1">
-      <div class="modal-panel narrow" onclick="event.stopPropagation()">
+      <div class="modal-panel narrow">
         <div class="modal-header">
           <div class="modal-title">🌙 离线守竿爆护回归！</div>
           <button class="modal-close-btn" data-action="close-modal">✕</button>
