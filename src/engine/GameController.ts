@@ -263,7 +263,7 @@ export class GameController {
         id: `chum_${c.id}`,
         icon: '🫧',
         label: c.name,
-        detail: `剩 ${this.state.activeChum.remainingCasts} 杆`,
+        detail: `剩 ${this.state.activeChum.remainingCasts} 竿`,
         accent: c.particleColor
       });
     }
@@ -477,7 +477,7 @@ export class GameController {
     soundEngine.playChum();
     this.canvas.spawnChumBurst(0.5, 0.55, cfg.particleColor);
     this.showBanner(`已撒下 ${cfg.name}！`, cfg.particleColor);
-    this.events.onToast(`${cfg.name} 生效（持续 ${cfg.casts} 杆）：${cfg.shortTag}`, 'gold');
+    this.events.onToast(`${cfg.name} 生效（持续 ${cfg.casts} 竿）：${cfg.shortTag}`, 'gold');
     this.saveAndNotify();
   }
 
@@ -678,7 +678,7 @@ export class GameController {
     if (this.perfectCast && this.state.currentStyle === 'float') {
       this.showBanner('✨ 完美落点！稀有度 +25%', '#ffe484');
     } else if (this.state.currentStyle === 'lure') {
-      this.showBanner('点按「抽竿收线」诱捕巨物！', '#6ef0ff');
+      this.showBanner('点按「抽竿诱鱼」诱捕巨物！', '#6ef0ff');
     } else if (this.state.currentStyle === 'bottom') {
       this.showBanner('沉底探测深海古鱼与秘箱…', '#d29bff');
     }
@@ -1223,7 +1223,7 @@ export class GameController {
         this.attemptHookSet(false);
       } else if (this.biteTimer <= 0) {
         soundEngine.playFail();
-        this.showBanner('鱼儿松口游走了，再试一杆', '#ffd0a6');
+        this.showBanner('鱼儿松口游走了，再试一竿', '#ffd0a6');
         this.events.onToast('鱼儿松口游走了，下次浮漂下沉时轻点提竿即可。', 'info');
         this.resetToIdle();
         this.rollTargetRing();
@@ -1341,10 +1341,10 @@ export class GameController {
       const overTension = f.breakProgress >= 100;
       const reason = overTension
         ? '鱼线拉力过高，稍松手稳住即可'
-        : '鱼儿挣脱游走了，再抛一杆试试';
+        : '鱼儿挣脱游走了，再抛一竿试试';
       soundEngine.playFail();
       this.canvas.triggerShake(8, 0.25);
-      this.showBanner(overTension ? '拉力偏高，稍松手稳住即可' : '鱼儿游走了，再试一杆', '#ffd0a6');
+      this.showBanner(overTension ? '拉力偏高，稍松手稳住即可' : '鱼儿游走了，再试一竿', '#ffd0a6');
       this.events.onToast(reason, 'info');
       this.resetToIdle();
       this.rollTargetRing();
@@ -1495,8 +1495,8 @@ export class GameController {
     this.state.totalCoinsEarned += val;
     this.state.livewell = createEmptyLivewell();
     soundEngine.playChestOpen();
-    this.showBanner(`💰 收杆结算 +${val.toLocaleString()} 渔币`, '#ffe066');
-    this.events.onToast(`收杆结算完成，共售出 ${cnt} 条渔获，入账 +${val.toLocaleString()} 渔币。`, 'gold');
+    this.showBanner(`💰 收竿结算 +${val.toLocaleString()} 渔币`, '#ffe066');
+    this.events.onToast(`收竿结算完成，共售出 ${cnt} 条渔获，入账 +${val.toLocaleString()} 渔币。`, 'gold');
     this.saveAndNotify();
     return val;
   }

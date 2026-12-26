@@ -903,24 +903,69 @@ export class FishingCanvas {
       ctx.ellipse(castPt.x, castPt.y, inSweet ? 13 : 8, inSweet ? 4.5 : 3, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = inSweet ? '#6effb0' : '#ffe494';
-      ctx.fillText(inSweet ? '★ 完美落点区' : '蓄力松手抛竿', pt.x, pt.y - 18);
+      this.drawCanvasPill(
+        ctx,
+        inSweet ? '★ 完美落点区' : '蓄力松手抛竿',
+        pt.x,
+        pt.y - 24,
+        inSweet ? '#7bffb8' : '#ffe699',
+        12
+      );
     } else {
-      ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(255, 236, 168, 0.92)';
-      ctx.fillText(
+      const label =
         snap.style === 'float'
           ? '金圈落点 +25% 稀有'
           : snap.style === 'lure'
             ? '掠食鱼影活跃区'
-            : '深海沉底寻宝点',
-        pt.x,
-        pt.y - 16
-      );
+            : '深海沉底寻宝点';
+      const color =
+        snap.style === 'float' ? '#ffe89e' : snap.style === 'lure' ? '#9bf4ff' : '#e4bfff';
+      this.drawCanvasPill(ctx, label, pt.x, pt.y - 22, color, 12);
     }
+    ctx.restore();
+  }
+
+  private drawCanvasPill(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    cx: number,
+    cy: number,
+    textColor: string,
+    fontSize: number,
+    padX = 12,
+    padY = 5
+  ): void {
+    ctx.save();
+    ctx.font = `700 ${fontSize}px "Microsoft YaHei", "PingFang SC", sans-serif`;
+    const metrics = ctx.measureText(text);
+    const w = Math.ceil(metrics.width + padX * 2);
+    const h = Math.ceil(fontSize + padY * 2 + 2);
+    const x = Math.round(cx - w / 2);
+    const y = Math.round(cy - h / 2);
+    const r = Math.min(h / 2, 14);
+
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+
+    ctx.fillStyle = 'rgba(10, 18, 28, 0.58)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = textColor;
+    ctx.fillText(text, Math.round(cx), Math.round(cy + 0.5));
     ctx.restore();
   }
 
@@ -1330,12 +1375,16 @@ export class FishingCanvas {
   }
 
   private computeRodGeometry(snap: CanvasRenderSnapshot, swellX: number, swellY: number) {
+    const isNarrowPortrait = this.width < 640;
     const isMobile = this.width < 680;
-    const baseX = isMobile ? this.width * 0.8 : this.width * 0.75;
-    const baseY = this.height + 20 + swellY * 0.5;
+    const baseX = isNarrowPortrait ? this.width * 0.78 : isMobile ? this.width * 0.8 : this.width * 0.75;
+    // Raise rod baseline ~105px above bottom dock on narrow portrait screens so reel & shaft stay visible
+    const baseY = isNarrowPortrait
+      ? this.height - 105 + swellY * 0.5
+      : this.height + 20 + swellY * 0.5;
 
-    let tipOffsetX = isMobile ? -this.width * 0.28 : -this.width * 0.23;
-    let tipOffsetY = isMobile ? -this.height * 0.36 : -this.height * 0.45;
+    let tipOffsetX = isNarrowPortrait ? -this.width * 0.27 : isMobile ? -this.width * 0.28 : -this.width * 0.23;
+    let tipOffsetY = isNarrowPortrait ? -this.height * 0.34 : isMobile ? -this.height * 0.36 : -this.height * 0.45;
     let bendX = 0;
     let bendY = 0;
 
@@ -1635,16 +1684,10 @@ export class FishingCanvas {
   ): void {
     ctx.save();
     ctx.globalAlpha = Math.min(1, alpha);
-    const y = this.height * 0.28;
-    ctx.font = `900 ${this.width < 680 ? 28 : 42}px "Microsoft YaHei", "PingFang SC", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.lineWidth = 7;
-    ctx.strokeStyle = 'rgba(7, 10, 18, 0.92)';
-    ctx.strokeText(text, this.width * 0.5, y);
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 20;
-    ctx.fillStyle = color;
-    ctx.fillText(text, this.width * 0.5, y);
+    const isNarrow = this.width < 680;
+    const y = this.height * (isNarrow ? 0.26 : 0.27);
+    const fontSize = isNarrow ? 20 : 28;
+    this.drawCanvasPill(ctx, text, this.width * 0.5, y, color, fontSize, isNarrow ? 16 : 24, isNarrow ? 8 : 11);
     ctx.restore();
   }
 

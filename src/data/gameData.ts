@@ -850,7 +850,7 @@ export const CHUMS: ChumConfig[] = [
     highRarityMult: 1.15,
     shinyCrownMult: 1.0,
     particleColor: '#e2a94c',
-    description: '持续 4 杆：咬钩速度 +40%、鱼体重量 +15%，性价比极高的常规聚鱼窝。'
+    description: '持续 4 竿：咬钩速度 +40%、鱼体重量 +15%，性价比极高的常规聚鱼窝。'
   },
   {
     id: 'goldfoil',
@@ -863,7 +863,7 @@ export const CHUMS: ChumConfig[] = [
     highRarityMult: 2.2,
     shinyCrownMult: 1.35,
     particleColor: '#ffd147',
-    description: '持续 3 杆：史诗/传说/神话概率 ×2.2，水面必召金色巨物鱼影！'
+    description: '持续 3 竿：史诗/传说/神话概率 ×2.2，水面必召金色巨物鱼影！'
   },
   {
     id: 'fluorescent',
@@ -876,7 +876,7 @@ export const CHUMS: ChumConfig[] = [
     highRarityMult: 1.65,
     shinyCrownMult: 3.0,
     particleColor: '#48f5ff',
-    description: '持续 3 杆：稀世异色闪光 ✨ 与 S+/SSS 皇冠巨无霸 👑 出现概率 ×3！'
+    description: '持续 3 竿：稀世异色闪光 ✨ 与 S+/SSS 皇冠巨无霸 👑 出现概率 ×3！'
   }
 ];
 

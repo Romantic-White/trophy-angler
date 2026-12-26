@@ -239,7 +239,7 @@ export function renderTackleModal(ctrl: GameController): string {
             <div style="font-size:14px;font-weight:900;color:#64efff;margin-bottom:8px;">
               🫧 抛洒窝料${
                 s.activeChum
-                  ? `（当前生效中 · 剩 ${s.activeChum.remainingCasts} 杆）`
+                  ? `（当前生效中 · 剩 ${s.activeChum.remainingCasts} 竿）`
                   : '（点击立即向水面撒窝）'
               }
             </div>
@@ -465,7 +465,7 @@ export function renderLivewellModal(ctrl: GameController): string {
             <span style="font-size:12px;color:#9aa8c4;">离线挂机最长 12 小时自动入护</span>
             <button class="btn-subtle-link" data-action="export-livewell-poster">保存记录图</button>
           </div>
-          <button class="btn-gold" data-action="settle-livewell">💰 收杆结算入账 (+${lw.totalValue.toLocaleString()})</button>
+          <button class="btn-gold" data-action="settle-livewell">💰 收竿结算入账 (+${lw.totalValue.toLocaleString()})</button>
         </div>
       </div>
     </div>
@@ -976,11 +976,13 @@ export function renderAppraisalModal(
             ${SEA_MAP[record.seaId].name} · ${FISHING_STYLE_META[record.style].name}
           </div>
           <div style="font-size:26px;font-weight:900;color:#fff8e6;margin-top:4px;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;">
-            <span class="grade-tag" style="background:${gm.color};font-size:14px;padding:2px 9px;">${gm.label}</span>
+            <span class="grade-tag" style="background:${gm.color};font-size:13px;padding:2px 9px;">${gm.label} 品质</span>
             <span>钓获 · ${escapeHtml(sp.name)}</span>
             ${record.isShiny ? '<span style="font-size:15px;color:#7ef9ff;">✨ 稀世异色</span>' : ''}
           </div>
-          <div style="font-size:13px;color:#c7b994;">${escapeHtml(sp.enName)} · ${'★'.repeat(rm.stars)} ${rm.name}</div>
+          <div style="font-size:13px;color:#c7b994;margin-top:2px;">
+            ${escapeHtml(sp.enName)} · 鱼种稀有度：${'★'.repeat(rm.stars)} ${rm.name}
+          </div>
 
           <div class="appraisal-stage">
             <img class="pixel-img ${record.isShiny ? 'shiny-sprite' : ''}" src="${getFishAssetUrl(record.fishId)}" alt="${escapeHtml(sp.name)}" />
