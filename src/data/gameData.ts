@@ -24,7 +24,7 @@ import {
   WeatherEventId
 } from '../types';
 
-export const APP_VERSION = 'v0.1.0';
+export const APP_VERSION = 'v0.1.1';
 export const AUTHOR_SIGNATURE = 'by Romantic-White';
 
 export const PITY_MAX = {
