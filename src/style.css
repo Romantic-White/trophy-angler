@@ -19,7 +19,9 @@
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
   scrollbar-width: thin;
   scrollbar-color: rgba(218, 178, 92, 0.45) rgba(7, 16, 28, 0.35);
 }
@@ -50,10 +52,31 @@ body,
   padding: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   background: var(--bg-obsidian);
   color: var(--text-main);
-  font-family: 'Microsoft YaHei', 'PingFang SC', 'Segoe UI', system-ui, sans-serif;
+  font-family: 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+.num-val,
+.num-hl,
+.stat-pill,
+.badge-dot,
+.mini-buff-badge,
+.buff-time,
+.rate-row,
+.pity-num,
+.bar-label-row,
+.risk-row,
+.m-val,
+.s-val,
+.loadout-stat b,
+.slot-lv,
+.fury-circle-btn,
+.table-list td {
+  font-variant-numeric: tabular-nums;
 }
 
 button {
@@ -78,6 +101,7 @@ button {
   position: relative;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
 }
 
@@ -101,7 +125,7 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 16px;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 10px calc(16px + env(safe-area-inset-left, 0px));
   background: linear-gradient(180deg, rgba(6, 9, 17, 0.88) 0%, rgba(6, 9, 17, 0.45) 70%, rgba(6, 9, 17, 0) 100%);
   pointer-events: none;
 }
@@ -295,8 +319,8 @@ button {
 /* ===== Left Side Info Rail: Default Collapsed Capsule ===== */
 .side-rail {
   position: absolute;
-  top: 62px;
-  left: 16px;
+  top: calc(62px + env(safe-area-inset-top, 0px));
+  left: calc(16px + env(safe-area-inset-left, 0px));
   z-index: 15;
   display: flex;
   flex-direction: column;
@@ -455,7 +479,7 @@ button {
 /* ===== Center-Top Fight Overlay ===== */
 .fight-hud {
   position: absolute;
-  top: 68px;
+  top: calc(68px + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 18;
@@ -581,7 +605,7 @@ button {
   right: 0;
   bottom: 0;
   z-index: 20;
-  padding: 10px 18px calc(14px + env(safe-area-inset-bottom, 0px));
+  padding: 10px calc(18px + env(safe-area-inset-right, 0px)) calc(14px + env(safe-area-inset-bottom, 0px)) calc(18px + env(safe-area-inset-left, 0px));
   background: linear-gradient(0deg, rgba(6, 9, 17, 0.94) 0%, rgba(6, 9, 17, 0.72) 68%, rgba(6, 9, 17, 0) 100%);
   pointer-events: none;
 }
@@ -959,13 +983,13 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 14px;
+  padding: calc(14px + env(safe-area-inset-top, 0px)) calc(14px + env(safe-area-inset-right, 0px)) calc(14px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px));
 }
 
 .modal-panel {
   position: relative;
   width: min(980px, 100%);
-  max-height: min(88vh, 840px);
+  max-height: min(88dvh, 840px);
   display: flex;
   flex-direction: column;
   background: linear-gradient(180deg, #101626 0%, #090d17 100%);
@@ -1247,7 +1271,7 @@ button {
 .appraisal-panel {
   position: relative;
   width: min(740px, 100%);
-  max-height: 92vh;
+  max-height: 92dvh;
   overflow-y: auto;
   border-radius: 20px;
   background: radial-gradient(circle at 50% 24%, rgba(45, 34, 14, 0.95), #090d18 68%);
@@ -1255,6 +1279,222 @@ button {
   box-shadow: 0 0 70px var(--appraisal-glow, rgba(255, 209, 71, 0.45));
   padding: 22px 22px 18px;
   text-align: center;
+}
+
+.appraisal-title-row {
+  font-size: 26px;
+  font-weight: 900;
+  color: #fff8e6;
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.appraisal-sub-row {
+  font-size: 13px;
+  color: #c7b994;
+  margin-top: 2px;
+}
+
+.trophy-lore-card {
+  margin: 0 auto 14px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(8, 13, 24, 0.72);
+  border: 1px solid rgba(245, 210, 107, 0.22);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.trophy-lore-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+/* ===== Structured Readable Text Components (NO Walls of Text) ===== */
+.effect-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  text-align: left;
+}
+
+.effect-list.compact {
+  gap: 4px;
+}
+
+.effect-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #c9d5e8;
+}
+
+.effect-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.kw-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+}
+
+.kw-tag.tone-gold {
+  background: rgba(245, 210, 107, 0.16);
+  color: #ffe285;
+  border-color: rgba(245, 210, 107, 0.42);
+}
+
+.kw-tag.tone-cyan {
+  background: rgba(100, 239, 255, 0.14);
+  color: #82f3ff;
+  border-color: rgba(100, 239, 255, 0.38);
+}
+
+.kw-tag.tone-emerald {
+  background: rgba(82, 242, 156, 0.15);
+  color: #7effba;
+  border-color: rgba(82, 242, 156, 0.38);
+}
+
+.kw-tag.tone-amber {
+  background: rgba(255, 183, 50, 0.16);
+  color: #ffd073;
+  border-color: rgba(255, 183, 50, 0.42);
+}
+
+.kw-tag.tone-pink {
+  background: rgba(255, 106, 168, 0.16);
+  color: #ff9dc7;
+  border-color: rgba(255, 106, 168, 0.42);
+}
+
+.kw-tag.tone-violet {
+  background: rgba(199, 125, 255, 0.16);
+  color: #dfb0ff;
+  border-color: rgba(199, 125, 255, 0.42);
+}
+
+.num-hl {
+  font-weight: 900;
+  color: #ffd866;
+}
+
+.perk-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.stat-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #d7e2f4;
+}
+
+.stat-chip.tone-gold {
+  border-color: rgba(245, 210, 107, 0.35);
+}
+
+.stat-chip.tone-cyan {
+  border-color: rgba(100, 239, 255, 0.32);
+  color: #9aefff;
+}
+
+.stat-chip.tone-emerald {
+  border-color: rgba(82, 242, 156, 0.35);
+  color: #7effba;
+}
+
+.flavor-line {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #9fb0cc;
+  padding-left: 8px;
+  border-left: 2px solid rgba(245, 210, 107, 0.35);
+  text-align: left;
+}
+
+.flavor-line.compact {
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.sea-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.sea-current-badge {
+  font-size: 12px;
+  font-weight: 800;
+  color: #6effb0;
+}
+
+.sea-action-btn {
+  padding: 7px 14px;
+}
+
+.style-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.style-picker-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tackle-bait-grid {
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+}
+
+.tackle-potion-grid {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+
+.table-scroll-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .appraisal-beam {
@@ -1481,6 +1721,7 @@ button {
   font-family: Consolas, monospace;
   font-size: 12px;
   resize: vertical;
+  -webkit-user-select: text;
   user-select: text;
 }
 
@@ -1516,13 +1757,13 @@ button {
     flex-direction: column;
     align-items: stretch;
     gap: 6px;
-    padding: 8px 10px;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px)) 8px calc(10px + env(safe-area-inset-left, 0px));
   }
 
   .hud-left-clean {
     justify-content: space-between;
     width: 100%;
-    gap: 6px;
+    gap: 8px;
   }
 
   .brand-badge {
@@ -1543,6 +1784,7 @@ button {
   }
 
   .sea-picker-btn {
+    min-height: 38px;
     padding: 5px 10px;
     font-size: 12px;
   }
@@ -1550,38 +1792,43 @@ button {
   .hud-right-clean {
     width: 100%;
     justify-content: space-between;
-    gap: 4px;
+    gap: 5px;
   }
 
   .hud-right-clean .stat-pill {
+    min-height: 36px;
     padding: 5px 8px;
     font-size: 11px;
   }
 
   .hud-right-clean .nav-btn {
+    min-height: 36px;
     padding: 5px 7px;
     font-size: 11px;
     gap: 3px;
   }
 
   .hud-right-clean .icon-only-btn {
+    min-width: 36px;
+    min-height: 36px;
     padding: 5px 7px;
+    justify-content: center;
   }
 
   .side-rail {
-    top: 96px;
-    left: 10px;
-    right: 10px;
+    top: calc(98px + env(safe-area-inset-top, 0px));
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    right: calc(10px + env(safe-area-inset-right, 0px));
     max-width: none;
   }
 
   .fight-hud {
-    top: 100px;
+    top: calc(102px + env(safe-area-inset-top, 0px));
     padding: 8px 10px;
   }
 
   .bottom-dock {
-    padding: 8px 10px calc(12px + env(safe-area-inset-bottom, 0px));
+    padding: 8px calc(10px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(10px + env(safe-area-inset-left, 0px));
   }
 
   .dock-clean-layout {
@@ -1593,7 +1840,7 @@ button {
   .dock-left-3 {
     display: grid;
     grid-template-columns: 1fr 1fr auto;
-    gap: 6px;
+    gap: 8px;
   }
 
   .dock-big-btn {
@@ -1612,7 +1859,7 @@ button {
 
   .dock-right-action {
     align-items: stretch;
-    gap: 5px;
+    gap: 6px;
   }
 
   .guide-hint {
@@ -1629,13 +1876,25 @@ button {
   .main-action-btn {
     flex: 1;
     min-width: 0;
-    height: 54px;
+    height: 52px;
     font-size: 16px;
   }
 
   .fury-circle-btn {
-    width: 54px;
-    height: 54px;
+    width: 52px;
+    height: 52px;
+  }
+
+  .modal-close-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .btn-gold,
+  .btn-emerald,
+  .btn-outline,
+  .btn-danger {
+    min-height: 40px;
   }
 
   .sea-picker-grid {
@@ -1651,7 +1910,422 @@ button {
     grid-template-columns: repeat(2, 1fr);
   }
 
-  .card-grid-4 {
+  .card-grid-4,
+  .tackle-bait-grid {
     grid-template-columns: repeat(2, 1fr);
+  }
+
+  .card-grid-3,
+  .tackle-potion-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .appraisal-title-row {
+    font-size: 20px;
+  }
+
+  .appraisal-stage {
+    height: 165px;
+  }
+}
+
+/* ===== Mobile Landscape Adaptation (844x390 / 740x360: >=72% open sea + rod) ===== */
+@media (orientation: landscape) and (max-height: 540px) {
+  .top-hud {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    max-height: calc(40px + env(safe-area-inset-top, 0px));
+    padding: calc(4px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px)) 4px calc(10px + env(safe-area-inset-left, 0px));
+  }
+
+  .hud-left-clean {
+    width: auto;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
+  .brand-badge {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 5px;
+    padding: 3px 8px;
+  }
+
+  .brand-title {
+    font-size: 12px;
+    line-height: 1;
+  }
+
+  .brand-sub {
+    display: inline;
+    font-size: 9px;
+    margin-top: 0;
+    white-space: nowrap;
+  }
+
+  .sea-picker-btn {
+    min-height: 30px;
+    height: 30px;
+    padding: 0 9px;
+    font-size: 11.5px;
+  }
+
+  .hud-right-clean {
+    width: auto;
+    justify-content: flex-end;
+    gap: 5px;
+  }
+
+  .hud-right-clean .stat-pill {
+    min-height: 30px;
+    height: 30px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
+  .hud-right-clean .nav-btn {
+    min-height: 30px;
+    height: 30px;
+    padding: 0 8px;
+    font-size: 11px;
+    gap: 4px;
+  }
+
+  .hud-right-clean .icon-only-btn {
+    min-width: 30px;
+    min-height: 30px;
+    height: 30px;
+    padding: 0 7px;
+  }
+
+  .side-rail {
+    top: calc(44px + env(safe-area-inset-top, 0px));
+    left: calc(10px + env(safe-area-inset-left, 0px));
+    right: auto;
+    max-width: 320px;
+    gap: 4px;
+  }
+
+  .rate-capsule-btn {
+    padding: 3px 9px;
+    font-size: 11px;
+  }
+
+  .last-catch-pill,
+  .mini-buff-badge {
+    padding: 3px 8px;
+    font-size: 10.5px;
+  }
+
+  .rail-card {
+    max-height: calc(100dvh - 118px);
+    overflow-y: auto;
+    padding: 6px 9px;
+  }
+
+  .fight-hud {
+    top: calc(42px + env(safe-area-inset-top, 0px));
+    width: min(390px, calc(100vw - 24px));
+    padding: 6px 10px;
+  }
+
+  .fight-header {
+    margin-bottom: 3px;
+  }
+
+  .fight-fish-name {
+    font-size: 13px;
+  }
+
+  .bar-label-row {
+    font-size: 10px;
+    margin-bottom: 2px;
+  }
+
+  .stamina-bar {
+    height: 8px;
+    margin-bottom: 4px;
+  }
+
+  .tension-track {
+    height: 12px;
+    margin-bottom: 4px;
+  }
+
+  .fury-track {
+    height: 6px;
+  }
+
+  .risk-row {
+    font-size: 10px;
+    margin-top: 3px;
+  }
+
+  /* Single ultra-compact bottom dock: ~54px tall -> >= 74% open sea & rod */
+  .bottom-dock {
+    padding: 5px calc(12px + env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));
+  }
+
+  .dock-clean-layout {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .dock-left-3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .dock-big-btn {
+    min-width: 0;
+    height: 42px;
+    padding: 3px 10px;
+    border-radius: 10px;
+  }
+
+  .dock-big-btn .big-btn-kicker {
+    font-size: 9px;
+  }
+
+  .dock-big-btn .big-btn-val {
+    font-size: 12px;
+    margin-top: 1px;
+  }
+
+  .dock-big-btn.auto-btn {
+    min-width: 72px;
+  }
+
+  .dock-right-action {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .guide-hint {
+    display: none;
+  }
+
+  .action-controls {
+    width: auto;
+    gap: 8px;
+  }
+
+  .main-action-btn {
+    flex: 0 0 auto;
+    min-width: 146px;
+    height: 44px;
+    padding: 0 18px;
+    font-size: 14px;
+  }
+
+  .fury-circle-btn {
+    width: 44px;
+    height: 44px;
+    font-size: 10px;
+  }
+
+  .toast-container {
+    top: calc(44px + env(safe-area-inset-top, 0px));
+  }
+
+  /* Landscape Modals: fit cleanly inside calc(100dvh - 16px) with 2-col card grids */
+  .modal-backdrop {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) calc(10px + env(safe-area-inset-left, 0px));
+  }
+
+  .modal-panel,
+  .modal-panel.narrow {
+    width: min(820px, 100%);
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    border-radius: 12px;
+  }
+
+  .modal-header {
+    padding: 8px 14px;
+  }
+
+  .modal-title {
+    font-size: 14px;
+  }
+
+  .modal-close-btn {
+    width: 36px;
+    height: 36px;
+    font-size: 15px;
+  }
+
+  .modal-tabs {
+    padding: 6px 14px;
+    gap: 6px;
+  }
+
+  .tab-btn {
+    padding: 5px 11px;
+    font-size: 12px;
+    min-height: 34px;
+  }
+
+  .modal-body {
+    padding: 10px 14px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .modal-footer {
+    padding: 8px 14px;
+    gap: 8px;
+  }
+
+  .btn-gold,
+  .btn-emerald,
+  .btn-outline,
+  .btn-danger {
+    min-height: 40px;
+    padding: 7px 12px;
+  }
+
+  .sea-picker-grid,
+  .card-grid-3,
+  .card-grid-4,
+  .tackle-bait-grid,
+  .tackle-potion-grid,
+  .style-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 9px;
+  }
+
+  .sea-card-banner {
+    height: 68px;
+  }
+
+  .loadout-summary-bar {
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .loadout-stat {
+    padding: 5px 7px;
+    font-size: 10px;
+  }
+
+  .loadout-slots-4 {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 7px;
+  }
+
+  .rod-card-preview {
+    height: 82px;
+  }
+
+  .rod-card-preview img {
+    height: 150px;
+  }
+
+  .summary-strip {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 7px;
+    margin-bottom: 10px;
+  }
+
+  .summary-box {
+    padding: 7px 9px;
+  }
+
+  .summary-box .s-val {
+    font-size: 15px;
+  }
+
+  /* Landscape Catch Appraisal: crisp 2-column horizontal layout so nothing clips */
+  .appraisal-panel {
+    width: min(760px, 100%);
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    padding: 12px 14px;
+    border-radius: 14px;
+  }
+
+  .appraisal-layout {
+    display: grid;
+    grid-template-columns: 0.95fr 1.15fr;
+    gap: 12px;
+    align-items: center;
+    text-align: left;
+  }
+
+  .appraisal-visual-col {
+    text-align: center;
+  }
+
+  .appraisal-title-row {
+    font-size: 17px;
+    margin-top: 2px;
+  }
+
+  .appraisal-sub-row {
+    font-size: 11px;
+  }
+
+  .appraisal-stage {
+    height: 132px;
+    margin: 8px auto;
+  }
+
+  .stamp-row {
+    margin: 6px 0 0;
+    gap: 5px;
+  }
+
+  .stamp-pill {
+    font-size: 10.5px;
+    padding: 2px 8px;
+  }
+
+  .metrics-4 {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+    margin: 0 0 8px;
+  }
+
+  .metric-box {
+    padding: 6px 8px;
+  }
+
+  .metric-box .m-val {
+    font-size: 15px;
+  }
+
+  .trophy-lore-card {
+    margin: 0 0 8px;
+    padding: 7px 10px;
+  }
+
+  .starfish-banner {
+    margin: 0 0 8px;
+    padding: 7px 10px;
+  }
+
+  .appraisal-actions {
+    justify-content: flex-start;
+    gap: 8px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 760px) {
+  .hud-right-clean .nav-lbl {
+    display: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 600px) {
+  .brand-sub {
+    display: none;
   }
 }

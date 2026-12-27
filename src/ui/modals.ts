@@ -52,6 +52,150 @@ export function escapeHtml(str: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function highlightStatNums(text: string): string {
+  const safe = escapeHtml(text);
+  return safe.replace(
+    /([+\-×]\d+(?:\.\d+)?%?(?:~[+\-]?\d+(?:\.\d+)?%?)?|\d+(?:\.\d+)?(?:%|倍|竿|分钟|小时|秒|颗|阶|~\d+阶))/g,
+    '<strong class="num-hl">$1</strong>'
+  );
+}
+
+type TagTone = 'gold' | 'cyan' | 'emerald' | 'amber' | 'pink' | 'violet';
+
+interface EffectRow {
+  tag: string;
+  tone?: TagTone;
+  text: string;
+}
+
+function renderEffectRows(rows: EffectRow[], compact = false): string {
+  return `
+    <ul class="effect-list${compact ? ' compact' : ''}">
+      ${rows
+        .map(
+          (r) =>
+            `<li class="effect-line"><span class="kw-tag tone-${r.tone ?? 'gold'}">${escapeHtml(
+              r.tag
+            )}</span><span class="effect-text">${highlightStatNums(r.text)}</span></li>`
+        )
+        .join('')}
+    </ul>
+  `;
+}
+
+function renderPerkTags(perkTag: string): string {
+  const parts = perkTag
+    .split(/[·・]/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return `
+    <div class="perk-tag-row">
+      ${parts
+        .map((p, idx) => `<span class="kw-tag tone-${idx === 0 ? 'gold' : 'cyan'}">${highlightStatNums(p)}</span>`)
+        .join('')}
+    </div>
+  `;
+}
+
+function buildGearEffectRows(item: (typeof RODS)[number] | (typeof REELS)[number] | (typeof LINES)[number] | (typeof CHARMS)[number], lv: number): EffectRow[] {
+  const effPower = Math.round(item.power * (1 + Math.max(0, lv - 1) * 0.2));
+  const rows: EffectRow[] = [
+    {
+      tag: '基础',
+      tone: 'gold',
+      text: `战力 ${effPower} · 幸运 ×${item.rarityLuck.toFixed(2)}`
+    },
+    {
+      tag: '操控',
+      tone: 'cyan',
+      text: `收线 ×${item.reelSpeedBonus.toFixed(2)} · 绿区 +${item.tensionBonus} · 爆气 ×${item.furyGainBonus.toFixed(2)}`
+    }
+  ];
+  const extras: string[] = [];
+  if (item.lureBonus) extras.push(`路亚掠食 +${Math.round(item.lureBonus * 100)}%`);
+  if (item.deepBonus) extras.push(`深海寻宝 +${Math.round(item.deepBonus * 100)}%`);
+  if (item.coinBonus) extras.push(`渔获售价 +${Math.round(item.coinBonus * 100)}%`);
+  if (item.starShinyBonus) extras.push(`星鱼/异色 +${Math.round(item.starShinyBonus * 100)}%`);
+  if (item.perfectHookBonus) extras.push(`完美刺鱼 +${Math.round(item.perfectHookBonus * 100)}%`);
+  if (extras.length > 0) {
+    rows.push({
+      tag: '专精',
+      tone: 'emerald',
+      text: extras.join(' · ')
+    });
+  }
+  return rows;
+}
+
+function buildBaitEffectRows(b: (typeof BAITS)[number]): EffectRow[] {
+  if (b.infinite) {
+    return [
+      { tag: '续航', tone: 'emerald', text: '免费无限使用，永不断粮' },
+      { tag: '适用', tone: 'cyan', text: '均衡百搭四海全部鱼种' }
+    ];
+  }
+  const rows: EffectRow[] = [];
+  if (b.predatorBonus > 1.15) {
+    rows.push({ tag: '掠食', tone: 'amber', text: `旗鱼/金枪/巨鲨咬口 ×${b.predatorBonus.toFixed(2)}` });
+  }
+  if (b.deepSeaBonus > 1.15) {
+    rows.push({ tag: '深海', tone: 'cyan', text: `深海古鱼与秘箱概率 ×${b.deepSeaBonus.toFixed(2)}` });
+  }
+  if (b.rarityBonus > 1) {
+    rows.push({ tag: '稀有', tone: 'gold', text: `高品阶出货 ×${b.rarityBonus.toFixed(2)} · 体重 +${Math.round((b.weightBonus - 1) * 100)}%` });
+  }
+  if (b.shinyBonus > 1.2) {
+    rows.push({ tag: '异色', tone: 'pink', text: `稀世异色闪光概率 ×${b.shinyBonus.toFixed(2)}` });
+  }
+  return rows;
+}
+
+function buildChumEffectRows(c: (typeof CHUMS)[number]): EffectRow[] {
+  const rows: EffectRow[] = [
+    { tag: '持续', tone: 'cyan', text: `生效 ${c.casts} 竿 · 咬口提速 +${Math.round((c.biteSpeedMult - 1) * 100)}%` },
+    { tag: '体型', tone: 'gold', text: `鱼体重量 +${Math.round((c.weightMult - 1) * 100)}% · 高阶概率 ×${c.highRarityMult.toFixed(2)}` }
+  ];
+  if (c.shinyCrownMult > 1.1) {
+    rows.push({ tag: '异色', tone: 'pink', text: `异色与 S+/SSS 皇冠概率 ×${c.shinyCrownMult.toFixed(1)}` });
+  } else if (c.id === 'goldfoil') {
+    rows.push({ tag: '巨影', tone: 'amber', text: '水面必召金色巨物鱼影' });
+  }
+  return rows;
+}
+
+function buildPotionEffectRows(p: (typeof POTIONS)[number]): EffectRow[] {
+  const mins = Math.round(p.durationSec / 60);
+  const rows: EffectRow[] = [
+    { tag: '时效', tone: 'cyan', text: `持续 ${mins} 分钟，可与窝料及天象叠加` }
+  ];
+  if (p.rarityBoost > 1.2) {
+    rows.push({ tag: '掉率', tone: 'gold', text: `SR/SSR/UR 与星鱼概率 ×${p.rarityBoost.toFixed(2)}` });
+  }
+  if (p.speedBoost > 1.05) {
+    rows.push({ tag: '提速', tone: 'emerald', text: `咬钩与自动守竿速率 +${Math.round((p.speedBoost - 1) * 100)}%` });
+  }
+  return rows;
+}
+
+function buildChestEffectRows(ch: (typeof CHESTS)[number]): EffectRow[] {
+  if (ch.id === 'silver') {
+    return [
+      { tag: '装备', tone: 'cyan', text: '有机会解锁或强化 1~3 阶渔具' },
+      { tag: '补给', tone: 'gold', text: '附带渔币、窝料与高级鱼饵' }
+    ];
+  }
+  if (ch.id === 'gold') {
+    return [
+      { tag: '高阶', tone: 'gold', text: '高概率解锁或升阶 2~4 阶主力装备' },
+      { tag: '珍稀', tone: 'amber', text: '附赠金箔诱王窝与至尊黄金神饵' }
+    ];
+  }
+  return [
+    { tag: '保底', tone: 'pink', text: '保底高阶渔具突破或神竿解锁' },
+    { tag: '神话', tone: 'gold', text: '有机会直接开出星渊神话神竿' }
+  ];
+}
+
 export function renderSeaPickerModal(ctrl: GameController): string {
   const s = ctrl.state;
   const power = computeGearPower(s);
@@ -81,7 +225,7 @@ export function renderSeaPickerModal(ctrl: GameController): string {
                     </div>
                   </div>
                   <div class="sea-card-body">
-                    <div style="font-size:12px;color:#b8c6de;line-height:1.45;">${sea.description}</div>
+                    <div class="flavor-line">${escapeHtml(sea.description)}</div>
                     <div class="sea-fish-preview">
                       ${seaFishes
                         .map(
@@ -94,22 +238,23 @@ export function renderSeaPickerModal(ctrl: GameController): string {
                         )
                         .join('')}
                     </div>
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;">
-                      <span style="font-size:11px;color:#9db0cc;">
+                    <div class="sea-card-foot">
+                      <div class="stat-chip-row">
+                        <span class="stat-chip tone-gold">收益 <strong class="num-hl">×${sea.rewardMult}</strong></span>
                         ${
                           unlocked
-                            ? `收益倍率 ×${sea.rewardMult}`
-                            : `需要 战力 ${sea.unlockPower} 或 💰 ${sea.unlockCoins}`
+                            ? `<span class="stat-chip tone-emerald">已解锁</span>`
+                            : `<span class="stat-chip tone-cyan">战力 <strong class="num-hl">${sea.unlockPower}</strong> / 💰 <strong class="num-hl">${sea.unlockCoins}</strong></span>`
                         }
-                      </span>
+                      </div>
                       ${
                         isCurrent
-                          ? `<span style="font-size:12px;font-weight:800;color:#6effb0;">✓ 当前钓场</span>`
+                          ? `<span class="sea-current-badge">✓ 当前钓场</span>`
                           : unlocked
-                            ? `<button class="btn-gold" style="padding:7px 14px;" data-action="pick-sea" data-sea="${sea.id}">前往垂钓</button>`
+                            ? `<button class="btn-gold sea-action-btn" data-action="pick-sea" data-sea="${sea.id}">前往垂钓</button>`
                             : canUnlockFree
-                              ? `<button class="btn-emerald" style="padding:7px 14px;" data-action="pick-sea" data-sea="${sea.id}">战力达标 · 免费解锁</button>`
-                              : `<button class="${canUnlockCoin ? 'btn-gold' : 'btn-outline'}" style="padding:7px 14px;" data-action="pick-sea" data-sea="${sea.id}">💰 ${sea.unlockCoins} 解锁</button>`
+                              ? `<button class="btn-emerald sea-action-btn" data-action="pick-sea" data-sea="${sea.id}">战力达标 · 免费解锁</button>`
+                              : `<button class="${canUnlockCoin ? 'btn-gold' : 'btn-outline'} sea-action-btn" data-action="pick-sea" data-sea="${sea.id}">💰 ${sea.unlockCoins} 解锁</button>`
                       }
                     </div>
                   </div>
@@ -125,21 +270,30 @@ export function renderSeaPickerModal(ctrl: GameController): string {
 
 export function renderStylePickerModal(ctrl: GameController): string {
   const s = ctrl.state;
-  const styles: { id: FishingStyle; icon: string; tip: string }[] = [
+  const styles: { id: FishingStyle; icon: string; effects: EffectRow[] }[] = [
     {
       id: 'float',
       icon: '🎯',
-      tip: '按住抛入水面金圈可提高稀有率；浮漂下沉瞬间点击提竿，先消耗鱼 25% 体力。'
+      effects: [
+        { tag: '落点加成', tone: 'gold', text: '抛入水面金圈，稀有鱼出货率 +25%' },
+        { tag: '完美刺鱼', tone: 'emerald', text: '黑漂瞬间点击提竿，先手直削鱼体耐力 -25%' }
+      ]
     },
     {
       id: 'lure',
       icon: '⚡',
-      tip: '入水后有节奏点击「抽竿诱鱼」叠连击，咬口更快，大幅吸引旗鱼、金枪、巨鲨等掠食大鱼。'
+      effects: [
+        { tag: '连击诱鱼', tone: 'cyan', text: '入水后节奏点击「抽竿诱鱼」叠连击，咬口更迅捷' },
+        { tag: '掠食专精', tone: 'amber', text: '大幅吸引旗鱼、蓝鳍金枪、巨鲨等大型掠食巨物' }
+      ]
     },
     {
       id: 'bottom',
       icon: '📡',
-      tip: '沉底稳守深海，专攻远古腔棘鱼、提灯鮟鱇、皇带鱼，且更容易顺带钓起深海宝箱。'
+      effects: [
+        { tag: '深海专精', tone: 'violet', text: '沉底专攻远古腔棘鱼、提灯鮟鱇、皇带鱼等古鱼' },
+        { tag: '寻宝加成', tone: 'gold', text: '沉底稳守显著提升深海秘箱额外捞取概率' }
+      ]
     }
   ];
 
@@ -150,42 +304,48 @@ export function renderStylePickerModal(ctrl: GameController): string {
           <div class="modal-title">🎣 选择钓法与守竿设置</div>
           <button class="modal-close-btn" data-action="close-modal">✕</button>
         </div>
-        <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
-          ${styles
-            .map((item) => {
-              const meta = FISHING_STYLE_META[item.id];
-              const active = s.currentStyle === item.id;
-              return `
-                <button class="picker-row-card ${active ? 'active' : ''}" data-action="pick-style" data-style="${item.id}">
-                  <div class="picker-row-head">
-                    <span style="font-size:16px;font-weight:900;color:${active ? '#ffd866' : '#f5f2ea'};">
-                      ${item.icon} ${meta.name}
-                    </span>
-                    <span class="style-tag" style="background:${active ? 'rgba(255,216,102,0.22)' : 'rgba(255,255,255,0.1)'};color:${active ? '#ffd866' : '#cfd8ea'};">
-                      ${active ? '✓ 使用中' : meta.badge}
-                    </span>
-                  </div>
-                  <div style="font-size:12px;color:#b8c6de;text-align:left;line-height:1.5;">${item.tip}</div>
-                </button>
-              `;
-            })
-            .join('')}
+        <div class="modal-body style-modal-body">
+          <div class="style-picker-grid">
+            ${styles
+              .map((item) => {
+                const meta = FISHING_STYLE_META[item.id];
+                const active = s.currentStyle === item.id;
+                return `
+                  <button class="picker-row-card ${active ? 'active' : ''}" data-action="pick-style" data-style="${item.id}">
+                    <div class="picker-row-head">
+                      <span style="font-size:15px;font-weight:900;color:${active ? '#ffd866' : '#f5f2ea'};">
+                        ${item.icon} ${meta.name}
+                      </span>
+                      <span class="style-tag" style="background:${active ? 'rgba(255,216,102,0.22)' : 'rgba(255,255,255,0.1)'};color:${active ? '#ffd866' : '#cfd8ea'};">
+                        ${active ? '✓ 使用中' : meta.badge}
+                      </span>
+                    </div>
+                    ${renderEffectRows(item.effects, true)}
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
 
-          <div class="gear-card" style="margin-top:4px;">
+          <div class="gear-card auto-settings-card">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-              <div>
-                <div style="font-weight:800;font-size:14px;color:#7dffba;">🌙 悠闲守竿（自动挂机）</div>
-                <div style="font-size:11px;color:#9db0cc;margin-top:2px;">
-                  开启后自动抛竿收鱼进渔护，离开网页最长 12 小时也会自动累积收获。
-                </div>
+              <div style="min-width:0;">
+                <div style="font-weight:800;font-size:14px;color:#7dffba;margin-bottom:4px;">🌙 悠闲守竿（自动挂机）</div>
+                ${renderEffectRows(
+                  [
+                    { tag: '自动收鱼', tone: 'emerald', text: '自动抛竿、提竿并将渔获收入本轮渔护' },
+                    { tag: '离线收益', tone: 'cyan', text: '离开网页最长 12 小时仍可持续累积渔获' }
+                  ],
+                  true
+                )}
               </div>
-              <button class="${s.autoFishing ? 'btn-emerald' : 'btn-outline'}" data-action="toggle-auto">
+              <button class="${s.autoFishing ? 'btn-emerald' : 'btn-outline'}" style="flex-shrink:0;" data-action="toggle-auto">
                 ${s.autoFishing ? '已开启' : '去开启'}
               </button>
             </div>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid rgba(255,255,255,0.08);padding-top:8px;margin-top:4px;">
-              <span style="font-size:12px;color:#cfd8ea;">挂机遇史诗及以上大鱼 / 编号星鱼时提醒我接管</span>
-              <button class="btn-outline" style="padding:5px 12px;font-size:12px;" data-action="toggle-auto-pause">
+              <span style="font-size:12px;color:#cfd8ea;">遇史诗及以上大鱼 / 编号星鱼时提醒接管</span>
+              <button class="btn-outline" style="padding:6px 12px;font-size:12px;flex-shrink:0;" data-action="toggle-auto-pause">
                 ${s.autoPauseOnEpic ? '🔔 已开启提醒' : '⚙ 自动慢收'}
               </button>
             </div>
@@ -208,25 +368,25 @@ export function renderTackleModal(ctrl: GameController): string {
         <div class="modal-body" style="display:flex;flex-direction:column;gap:18px;">
           <div>
             <div style="font-size:14px;font-weight:900;color:var(--gold-main);margin-bottom:8px;">🪝 挂钩鱼饵（点击切换）</div>
-            <div class="card-grid-4" style="grid-template-columns:repeat(auto-fill,minmax(175px,1fr));">
+            <div class="card-grid-4 tackle-bait-grid">
               ${BAITS.map((b) => {
                 const cnt = s.inventory.baits[b.id] || 0;
                 const active = s.currentBait === b.id;
                 return `
                   <div class="gear-card ${active ? 'equipped' : ''}">
-                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
                       <span style="font-weight:900;font-size:13px;color:${b.accentColor};">${b.name}</span>
-                      <span style="font-size:11px;font-weight:800;">${b.infinite ? '无限' : `×${cnt}`}</span>
+                      <span class="num-val" style="font-size:11px;font-weight:800;">${b.infinite ? '无限' : `×${cnt}`}</span>
                     </div>
-                    <div style="font-size:11px;color:#a8b6cf;line-height:1.4;min-height:32px;">${b.description}</div>
-                    <div style="display:flex;gap:6px;margin-top:auto;">
+                    ${renderEffectRows(buildBaitEffectRows(b), true)}
+                    <div style="display:flex;gap:8px;margin-top:auto;padding-top:4px;">
                       <button class="${active ? 'btn-emerald' : 'btn-outline'}" style="flex:1;padding:6px;font-size:12px;" data-action="set-bait" data-bait="${b.id}">
                         ${active ? '✓ 挂钩中' : '选用'}
                       </button>
                       ${
                         b.infinite
                           ? ''
-                          : `<button class="btn-gold" style="padding:6px 8px;font-size:11px;" data-action="buy-bait" data-id="${b.id}">+${b.packSize} 💰${b.cost}</button>`
+                          : `<button class="btn-gold num-val" style="padding:6px 8px;font-size:11px;" data-action="buy-bait" data-id="${b.id}">+${b.packSize} 💰${b.cost}</button>`
                       }
                     </div>
                   </div>
@@ -239,7 +399,7 @@ export function renderTackleModal(ctrl: GameController): string {
             <div style="font-size:14px;font-weight:900;color:#64efff;margin-bottom:8px;">
               🫧 抛洒窝料${
                 s.activeChum
-                  ? `（当前生效中 · 剩 ${s.activeChum.remainingCasts} 竿）`
+                  ? `（当前生效中 · 剩 <span class="num-val">${s.activeChum.remainingCasts}</span> 竿）`
                   : '（点击立即向水面撒窝）'
               }
             </div>
@@ -249,13 +409,13 @@ export function renderTackleModal(ctrl: GameController): string {
                 const isActive = s.activeChum?.id === c.id;
                 return `
                   <div class="gear-card ${isActive ? 'equipped' : ''}">
-                    <div style="display:flex;justify-content:space-between;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
                       <span style="font-weight:900;color:${c.particleColor};">🫧 ${c.name}</span>
-                      <span style="font-size:11px;">库存 ×${cnt}</span>
+                      <span class="num-val" style="font-size:11px;">库存 ×${cnt}</span>
                     </div>
-                    <div style="font-size:11px;color:#b8c4db;line-height:1.4;">${c.description}</div>
-                    <div style="display:flex;gap:6px;margin-top:4px;">
-                      <button class="btn-gold" style="flex:1;padding:7px;font-size:12px;" data-action="throw-chum" data-id="${c.id}">
+                    ${renderEffectRows(buildChumEffectRows(c), true)}
+                    <div style="display:flex;gap:8px;margin-top:auto;padding-top:4px;">
+                      <button class="btn-gold num-val" style="flex:1;padding:7px;font-size:12px;" data-action="throw-chum" data-id="${c.id}">
                         ${cnt > 0 ? '立即撒窝' : `💰${c.cost} 购并撒窝`}
                       </button>
                     </div>
@@ -267,25 +427,25 @@ export function renderTackleModal(ctrl: GameController): string {
 
           <div>
             <div style="font-size:14px;font-weight:900;color:#ffd147;margin-bottom:8px;">🧪 限时增益药水（可与窝料和天象叠加）</div>
-            <div class="card-grid-3" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr));">
+            <div class="card-grid-3 tackle-potion-grid">
               ${POTIONS.map((p) => {
                 const cnt = s.inventory.potions[p.id] || 0;
                 const rem = ctrl.getPotionRemainingSec(p.id);
                 return `
                   <div class="gear-card" style="border-color:${p.accent};">
-                    <div style="display:flex;justify-content:space-between;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
                       <span style="font-weight:900;color:${p.accent};">🧪 ${p.name}</span>
-                      <span style="font-size:11px;">库存 ×${cnt}</span>
+                      <span class="num-val" style="font-size:11px;">库存 ×${cnt}</span>
                     </div>
-                    <div style="font-size:11px;color:#b8c4db;line-height:1.4;">${p.description}</div>
+                    ${renderEffectRows(buildPotionEffectRows(p), true)}
                     ${
                       rem > 0
-                        ? `<div style="font-size:11px;color:#6effb0;font-weight:800;">● 生效中（剩 ${Math.floor(rem / 60)}:${String(rem % 60).padStart(2, '0')}）</div>`
+                        ? `<div class="num-val" style="font-size:11px;color:#6effb0;font-weight:800;">● 生效中（剩 ${Math.floor(rem / 60)}:${String(rem % 60).padStart(2, '0')}）</div>`
                         : ''
                     }
-                    <div style="display:flex;gap:6px;margin-top:4px;">
-                      <button class="btn-outline" style="flex:1;padding:6px;font-size:12px;" data-action="buy-potion" data-id="${p.id}">购买 💰${p.cost}</button>
-                      <button class="btn-gold" style="flex:1;padding:6px;font-size:12px;" data-action="use-potion" data-id="${p.id}">
+                    <div style="display:flex;gap:8px;margin-top:auto;padding-top:4px;">
+                      <button class="btn-outline num-val" style="flex:1;padding:6px;font-size:12px;" data-action="buy-potion" data-id="${p.id}">购买 💰${p.cost}</button>
+                      <button class="btn-gold num-val" style="flex:1;padding:6px;font-size:12px;" data-action="use-potion" data-id="${p.id}">
                         ${cnt > 0 ? '立即使用' : `💰${p.cost} 购并使用`}
                       </button>
                     </div>
@@ -565,17 +725,19 @@ export function renderHallModal(
                 <img class="pixel-img" style="${entry ? '' : 'filter:brightness(0.08) contrast(1.4);'}" src="${getFishAssetUrl(sp.id)}" alt="${escapeHtml(sp.name)}" />
               </div>
               <div style="font-weight:800;font-size:13px;">${entry ? escapeHtml(sp.name) : '？？？未解锁'}</div>
-              <div style="font-size:11px;color:#9db0cc;">
-                偏好：${FISHING_STYLE_META[sp.preferredStyle].name} · 掉率 ${sp.baseDropRate}%
+              <div class="stat-chip-row">
+                <span class="stat-chip tone-cyan">${FISHING_STYLE_META[sp.preferredStyle].name}</span>
+                <span class="stat-chip tone-gold">掉率 <strong class="num-hl">${sp.baseDropRate}%</strong></span>
               </div>
               ${
                 entry
-                  ? `<div style="font-size:11px;color:#ffd866;font-family:Consolas,monospace;">
+                  ? `<div class="flavor-line compact">${escapeHtml(sp.lore)}</div>
+                     <div class="num-val" style="font-size:11px;color:#ffd866;">
                        捕获 ${entry.caughtCount} · 最重 ${entry.bestWeightKg.toFixed(1)}kg · 👑${entry.bestCrown}${
                          entry.shinyCount > 0 ? ` · ✨${entry.shinyCount}` : ''
                        }
                      </div>`
-                  : `<div style="font-size:11px;color:#7a88a4;">前往「${SEA_MAP[sp.seaId].name}」探索</div>`
+                  : `<div style="font-size:11px;color:#7a88a4;">前往「${SEA_MAP[sp.seaId].name}」探索解锁</div>`
               }
             </div>
           `;
@@ -586,7 +748,7 @@ export function renderHallModal(
     content =
       s.topRecords.length === 0
         ? `<div style="padding:40px;text-align:center;color:#9aa8c4;">暂无重量纪录，去钓起第一条大鱼吧。</div>`
-        : `<table class="table-list">
+        : `<div class="table-scroll-wrap"><table class="table-list">
             <thead>
               <tr>
                 <th>#</th>
@@ -605,13 +767,13 @@ export function renderHallModal(
                   const gm = FISH_GRADES[rec.grade || 'R'];
                   return `
                     <tr>
-                      <td style="font-weight:900;color:${i < 3 ? '#ffd866' : '#9aa8c4'};">${i + 1}</td>
+                      <td class="num-val" style="font-weight:900;color:${i < 3 ? '#ffd866' : '#9aa8c4'};">${i + 1}</td>
                       <td>
                         <span class="grade-tag" style="background:${gm.color};margin-right:6px;">${gm.label}</span>
                         <b>${escapeHtml(sp.name)}</b>${rec.isShiny ? ' ✨' : ''}
                       </td>
-                      <td style="font-family:Consolas,monospace;color:#ffd866;font-weight:800;">${rec.weightKg.toFixed(1)} kg</td>
-                      <td style="font-family:Consolas,monospace;">${rec.lengthCm.toFixed(1)} cm</td>
+                      <td class="num-val" style="color:#ffd866;font-weight:800;">${rec.weightKg.toFixed(1)} kg</td>
+                      <td class="num-val">${rec.lengthCm.toFixed(1)} cm</td>
                       <td>👑 ${rec.crown}</td>
                       <td>${SEA_MAP[rec.seaId].name}</td>
                       <td>
@@ -622,7 +784,7 @@ export function renderHallModal(
                 })
                 .join('')}
             </tbody>
-          </table>`;
+          </table></div>`;
   }
 
   return `
@@ -811,26 +973,24 @@ export function renderWorkshopModal(
                        </div>`
                     : `<div class="gear-swatch" style="background:${swatch};"></div>`
                 }
-                <div style="display:flex;justify-content:space-between;align-items:center;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
                   <span style="font-weight:900;font-size:14px;">${escapeHtml(item.name)}</span>
-                  <span style="font-size:11px;font-weight:800;color:${lv > 0 ? '#6effb0' : '#9aa8c4'};">
+                  <span class="num-val" style="font-size:11px;font-weight:800;color:${lv > 0 ? '#6effb0' : '#9aa8c4'};">
                     ${lv > 0 ? `Lv.${lv}` : '未解锁'}
                   </span>
                 </div>
-                <div style="font-size:11px;font-weight:800;color:#ffd866;">✦ ${escapeHtml(item.perkTag)}</div>
-                <div style="font-size:11px;color:#a8b6cf;line-height:1.4;">${escapeHtml(item.description)}</div>
-                <div style="font-size:11px;color:#9db0cc;font-family:Consolas,monospace;">
-                  战力 ${Math.round(item.power * (1 + Math.max(0, lv - 1) * 0.2))} · 幸运 ×${item.rarityLuck.toFixed(2)} · 绿区 +${item.tensionBonus}
-                </div>
-                <div style="display:flex;gap:6px;margin-top:auto;padding-top:4px;">
+                ${renderPerkTags(item.perkTag)}
+                ${renderEffectRows(buildGearEffectRows(item, lv), true)}
+                <div class="flavor-line compact">${escapeHtml(item.description)}</div>
+                <div style="display:flex;gap:8px;margin-top:auto;padding-top:4px;">
                   ${
                     lv > 0 && !isEquipped
                       ? `<button class="btn-emerald" style="flex:1;padding:6px 8px;font-size:12px;" data-action="equip-gear" data-slot="${activeSlot}" data-id="${item.id}">换上此件</button>`
                       : isEquipped
-                        ? `<span style="flex:1;text-align:center;padding:6px;font-size:12px;color:#6effb0;font-weight:800;">✓ 正在佩戴</span>`
+                        ? `<span style="flex:1;display:inline-flex;align-items:center;justify-content:center;padding:6px;font-size:12px;color:#6effb0;font-weight:800;">✓ 正在佩戴</span>`
                         : ''
                   }
-                  <button class="btn-gold" style="flex:1;padding:6px 8px;font-size:12px;" data-action="upgrade-gear" data-slot="${activeSlot}" data-id="${item.id}">
+                  <button class="btn-gold num-val" style="flex:1;padding:6px 8px;font-size:12px;" data-action="upgrade-gear" data-slot="${activeSlot}" data-id="${item.id}">
                     ${lv > 0 ? '强化' : '解锁'} 💰${cost.toLocaleString()}
                   </button>
                 </div>
@@ -852,13 +1012,13 @@ export function renderWorkshopModal(
             <div class="gear-card" style="border-color:${ch.accent};box-shadow:0 0 18px ${ch.accent}33;">
               <div style="display:flex;justify-content:space-between;align-items:center;">
                 <span style="font-size:16px;font-weight:900;color:${ch.accent};">🎁 ${ch.name}</span>
-                <span style="font-size:12px;font-weight:800;color:#fff6d6;">库存 ×${owned}</span>
+                <span class="num-val" style="font-size:12px;font-weight:800;color:#fff6d6;">库存 ×${owned}</span>
               </div>
-              <div style="font-size:12px;color:#b8c4db;min-height:36px;">${ch.description}</div>
-              <div style="font-size:12px;color:#ffd866;font-family:Consolas,monospace;">
+              ${renderEffectRows(buildChestEffectRows(ch), true)}
+              <div class="num-val" style="font-size:12px;color:#ffd866;">
                 单价：${ch.cost.toLocaleString()} 渔币（优先消耗库存）
               </div>
-              <div style="display:flex;gap:8px;margin-top:4px;">
+              <div style="display:flex;gap:8px;margin-top:auto;padding-top:4px;">
                 <button class="btn-outline" style="flex:1;" data-action="open-chest" data-tier="${ch.id}" data-count="1">开启 ×1</button>
                 <button class="btn-gold" style="flex:1;" data-action="open-chest" data-tier="${ch.id}" data-count="5">五连开 ×5</button>
               </div>
@@ -878,16 +1038,16 @@ export function renderWorkshopModal(
             <div class="gear-card" style="border-color:${p.accent};">
               <div style="display:flex;justify-content:space-between;align-items:center;">
                 <span style="font-weight:900;color:${p.accent};">🧪 ${p.name}</span>
-                <span style="font-size:11px;color:#fff6d6;">库存 ×${owned}</span>
+                <span class="num-val" style="font-size:11px;color:#fff6d6;">库存 ×${owned}</span>
               </div>
-              <div style="font-size:11px;color:#b8c4db;">${p.description}</div>
+              ${renderEffectRows(buildPotionEffectRows(p), true)}
               ${
                 rem > 0
-                  ? `<div style="font-size:11px;color:#6effb0;font-weight:800;">● 生效中（剩余 ${Math.floor(rem / 60)}:${String(rem % 60).padStart(2, '0')}）</div>`
+                  ? `<div class="num-val" style="font-size:11px;color:#6effb0;font-weight:800;">● 生效中（剩余 ${Math.floor(rem / 60)}:${String(rem % 60).padStart(2, '0')}）</div>`
                   : ''
               }
-              <div style="display:flex;gap:6px;margin-top:4px;">
-                <button class="btn-outline" style="flex:1;padding:6px;font-size:12px;" data-action="buy-potion" data-id="${p.id}">购买 💰${p.cost}</button>
+              <div style="display:flex;gap:8px;margin-top:auto;padding-top:4px;">
+                <button class="btn-outline num-val" style="flex:1;padding:6px;font-size:12px;" data-action="buy-potion" data-id="${p.id}">购买 💰${p.cost}</button>
                 <button class="btn-gold" style="flex:1;padding:6px;font-size:12px;" data-action="use-potion" data-id="${p.id}">立即使用</button>
               </div>
             </div>
@@ -901,13 +1061,13 @@ export function renderWorkshopModal(
           const owned = s.inventory.chums[c.id] || 0;
           return `
             <div class="gear-card">
-              <div style="display:flex;justify-content:space-between;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
                 <span style="font-weight:900;color:${c.particleColor};">🫧 ${c.name}</span>
-                <span style="font-size:11px;">库存 ×${owned}</span>
+                <span class="num-val" style="font-size:11px;">库存 ×${owned}</span>
               </div>
-              <div style="font-size:11px;color:#b8c4db;">${c.description}</div>
-              <div style="display:flex;gap:6px;margin-top:4px;">
-                <button class="btn-outline" style="flex:1;padding:6px;font-size:12px;" data-action="buy-chum" data-id="${c.id}">购入 💰${c.cost}</button>
+              ${renderEffectRows(buildChumEffectRows(c), true)}
+              <div style="display:flex;gap:8px;margin-top:auto;padding-top:4px;">
+                <button class="btn-outline num-val" style="flex:1;padding:6px;font-size:12px;" data-action="buy-chum" data-id="${c.id}">购入 💰${c.cost}</button>
                 <button class="btn-gold" style="flex:1;padding:6px;font-size:12px;" data-action="throw-chum" data-id="${c.id}">立即撒窝</button>
               </div>
             </div>
@@ -922,12 +1082,12 @@ export function renderWorkshopModal(
             const owned = s.inventory.baits[b.id] || 0;
             return `
               <div class="gear-card">
-                <div style="display:flex;justify-content:space-between;">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
                   <span style="font-weight:900;color:${b.accentColor};">🪝 ${b.name}</span>
-                  <span style="font-size:11px;">库存 ×${owned}</span>
+                  <span class="num-val" style="font-size:11px;">库存 ×${owned}</span>
                 </div>
-                <div style="font-size:11px;color:#b8c4db;">${b.description}</div>
-                <button class="btn-gold" style="padding:7px;font-size:12px;" data-action="buy-bait" data-id="${b.id}">补给 ${b.packSize} 颗 · 💰${b.cost}</button>
+                ${renderEffectRows(buildBaitEffectRows(b), true)}
+                <button class="btn-gold num-val" style="padding:7px;font-size:12px;margin-top:auto;" data-action="buy-bait" data-id="${b.id}">补给 ${b.packSize} 颗 · 💰${b.cost}</button>
               </div>
             `;
           })
@@ -971,94 +1131,107 @@ export function renderAppraisalModal(
     <div class="modal-backdrop" data-close-modal="1">
       <div class="appraisal-panel" style="--appraisal-color:${gm.color};--appraisal-glow:${rm.glow};">
         <div class="appraisal-beam"></div>
-        <div style="position:relative;z-index:2;">
-          <div style="font-size:13px;font-weight:800;color:${gm.color};letter-spacing:0.6px;">
-            ${SEA_MAP[record.seaId].name} · ${FISHING_STYLE_META[record.style].name}
-          </div>
-          <div style="font-size:26px;font-weight:900;color:#fff8e6;margin-top:4px;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;">
-            <span class="grade-tag" style="background:${gm.color};font-size:13px;padding:2px 9px;">${gm.label} 品质</span>
-            <span>钓获 · ${escapeHtml(sp.name)}</span>
-            ${record.isShiny ? '<span style="font-size:15px;color:#7ef9ff;">✨ 稀世异色</span>' : ''}
-          </div>
-          <div style="font-size:13px;color:#c7b994;margin-top:2px;">
-            ${escapeHtml(sp.enName)} · 鱼种稀有度：${'★'.repeat(rm.stars)} ${rm.name}
-          </div>
-
-          <div class="appraisal-stage">
-            <img class="pixel-img ${record.isShiny ? 'shiny-sprite' : ''}" src="${getFishAssetUrl(record.fishId)}" alt="${escapeHtml(sp.name)}" />
-          </div>
-
-          <div class="stamp-row">
-            <span class="stamp-pill">👑 ${record.crown} 级体型</span>
-            <span class="stamp-pill" style="border-color:${rm.color};color:${rm.color};">掉率 ${record.dropRatePct.toFixed(2)}%</span>
-            ${record.isNewSpecies ? '<span class="stamp-pill" style="border-color:#52f29c;color:#6effb0;">🆕 图鉴新收录</span>' : ''}
-            ${record.isNewRecord ? '<span class="stamp-pill" style="border-color:#ffd866;color:#ffe484;">★ 刷新个人纪录</span>' : ''}
-            ${bonusChest ? `<span class="stamp-pill" style="border-color:${CHEST_MAP[bonusChest].accent};color:${CHEST_MAP[bonusChest].accent};">🎁 附带 ${CHEST_MAP[bonusChest].name}</span>` : ''}
-          </div>
-
-          ${
-            sf && sfTier
-              ? `<div class="starfish-banner" style="border-color:${sfTier.border};">
-                   <div>
-                     <div style="font-size:12px;font-family:Consolas,monospace;font-weight:900;color:${sfTier.color};">
-                       ✨ 编号星鱼 · ${sf.serial} [${sf.score}分 / 12分 · ${sfTier.label}]
-                     </div>
-                     <div style="font-size:15px;font-weight:900;margin-top:2px;">${escapeHtml(sf.name)}</div>
-                   </div>
-                   <div style="font-family:Consolas,monospace;font-weight:900;color:#ffd866;font-size:15px;">
-                     +💰 ${sf.valueCoins.toLocaleString()}
-                   </div>
-                 </div>`
-              : ''
-          }
-
-          <div class="metrics-4">
-            <div class="metric-box">
-              <div class="m-label">实测体重</div>
-              <div class="m-val" style="color:#ffd866;" data-roll-target="${record.weightKg.toFixed(1)}" data-roll-suffix=" kg">${record.weightKg.toFixed(1)} kg</div>
+        <div class="appraisal-layout" style="position:relative;z-index:2;">
+          <div class="appraisal-visual-col">
+            <div class="appraisal-meta-line" style="font-size:13px;font-weight:800;color:${gm.color};letter-spacing:0.6px;">
+              ${SEA_MAP[record.seaId].name} · ${FISHING_STYLE_META[record.style].name}
             </div>
-            <div class="metric-box">
-              <div class="m-label">实测体长</div>
-              <div class="m-val" style="color:#6ef0ff;" data-roll-target="${record.lengthCm.toFixed(1)}" data-roll-suffix=" cm">${record.lengthCm.toFixed(1)} cm</div>
+            <div class="appraisal-title-row">
+              <span class="grade-tag" style="background:${gm.color};font-size:13px;padding:2px 9px;">${gm.label} 品质</span>
+              <span>钓获 · ${escapeHtml(sp.name)}</span>
+              ${record.isShiny ? '<span style="font-size:15px;color:#7ef9ff;">✨ 稀世异色</span>' : ''}
             </div>
-            <div class="metric-box">
-              <div class="m-label">渔获估值</div>
-              <div class="m-val" style="color:#52f29c;">💰 ${record.valueCoins.toLocaleString()}</div>
+            <div class="appraisal-sub-row">
+              ${escapeHtml(sp.enName)} · 鱼种稀有度：${'★'.repeat(rm.stars)} ${rm.name}
             </div>
-            <div class="metric-box">
-              <div class="m-label">捕获钓法</div>
-              <div class="m-val" style="font-size:15px;color:#e5ebf7;">${FISHING_STYLE_META[record.style].name}</div>
+
+            <div class="appraisal-stage">
+              <img class="pixel-img ${record.isShiny ? 'shiny-sprite' : ''}" src="${getFishAssetUrl(record.fishId)}" alt="${escapeHtml(sp.name)}" />
+            </div>
+
+            <div class="stamp-row">
+              <span class="stamp-pill">👑 ${record.crown} 级体型</span>
+              <span class="stamp-pill num-val" style="border-color:${rm.color};color:${rm.color};">掉率 ${record.dropRatePct.toFixed(2)}%</span>
+              ${record.isNewSpecies ? '<span class="stamp-pill" style="border-color:#52f29c;color:#6effb0;">🆕 图鉴新收录</span>' : ''}
+              ${record.isNewRecord ? '<span class="stamp-pill" style="border-color:#ffd866;color:#ffe484;">★ 刷新个人纪录</span>' : ''}
+              ${bonusChest ? `<span class="stamp-pill" style="border-color:${CHEST_MAP[bonusChest].accent};color:${CHEST_MAP[bonusChest].accent};">🎁 附带 ${CHEST_MAP[bonusChest].name}</span>` : ''}
             </div>
           </div>
 
-          <div class="appraisal-actions">
+          <div class="appraisal-info-col">
             ${
-              isReviewMode || record.sold || record.inLivewell
-                ? `
-                  <span style="font-size:12px;color:#9db0cc;display:inline-flex;align-items:center;padding:0 8px;">
-                    ${record.sold ? '✓ 已售出' : '✓ 已收入渔护'}
-                  </span>
-                  ${
-                    !record.sold
-                      ? `<button class="btn-outline" data-action="appraisal-mount">${alreadyMounted ? '✓ 已挂标本墙' : '🖼 挂标本墙'}</button>`
-                      : ''
-                  }
-                  <button class="btn-gold" data-action="close-modal">收起详情</button>
-                `
-                : `
-                  <button class="btn-emerald" data-action="appraisal-livewell">📦 收入渔护</button>
-                  <button class="btn-outline" data-action="appraisal-mount">${alreadyMounted ? '✓ 已挂标本墙' : '🖼 挂标本墙'}</button>
-                  <button class="btn-gold" data-action="appraisal-sell">💰 直接售卖 (+${(record.valueCoins + (sf ? sf.valueCoins : 0)).toLocaleString()})</button>
-                `
+              sf && sfTier
+                ? `<div class="starfish-banner" style="border-color:${sfTier.border};">
+                     <div>
+                       <div class="num-val" style="font-size:12px;font-weight:900;color:${sfTier.color};">
+                         ✨ 编号星鱼 · ${sf.serial} [${sf.score}分 / 12分 · ${sfTier.label}]
+                       </div>
+                       <div style="font-size:15px;font-weight:900;margin-top:2px;">${escapeHtml(sf.name)}</div>
+                     </div>
+                     <div class="num-val" style="font-weight:900;color:#ffd866;font-size:15px;">
+                       +💰 ${sf.valueCoins.toLocaleString()}
+                     </div>
+                   </div>`
+                : ''
+            }
+
+            <div class="metrics-4">
+              <div class="metric-box">
+                <div class="m-label">实测体重</div>
+                <div class="m-val" style="color:#ffd866;" data-roll-target="${record.weightKg.toFixed(1)}" data-roll-suffix=" kg">${record.weightKg.toFixed(1)} kg</div>
+              </div>
+              <div class="metric-box">
+                <div class="m-label">实测体长</div>
+                <div class="m-val" style="color:#6ef0ff;" data-roll-target="${record.lengthCm.toFixed(1)}" data-roll-suffix=" cm">${record.lengthCm.toFixed(1)} cm</div>
+              </div>
+              <div class="metric-box">
+                <div class="m-label">渔获估值</div>
+                <div class="m-val" style="color:#52f29c;">💰 ${record.valueCoins.toLocaleString()}</div>
+              </div>
+              <div class="metric-box">
+                <div class="m-label">捕获钓法</div>
+                <div class="m-val" style="font-size:15px;color:#e5ebf7;">${FISHING_STYLE_META[record.style].name}</div>
+              </div>
+            </div>
+
+            <div class="trophy-lore-card">
+              <div class="trophy-lore-tags">
+                <span class="kw-tag tone-cyan">偏好 · ${FISHING_STYLE_META[sp.preferredStyle].name}</span>
+                ${sp.isPredator ? '<span class="kw-tag tone-amber">大型掠食</span>' : ''}
+                ${sp.isDeepSea ? '<span class="kw-tag tone-violet">深海古鱼</span>' : ''}
+              </div>
+              <div class="flavor-line compact">${escapeHtml(sp.lore)}</div>
+            </div>
+
+            <div class="appraisal-actions">
+              ${
+                isReviewMode || record.sold || record.inLivewell
+                  ? `
+                    <span style="font-size:12px;color:#9db0cc;display:inline-flex;align-items:center;padding:0 8px;">
+                      ${record.sold ? '✓ 已售出' : '✓ 已收入渔护'}
+                    </span>
+                    ${
+                      !record.sold
+                        ? `<button class="btn-outline" data-action="appraisal-mount">${alreadyMounted ? '✓ 已挂标本墙' : '🖼 挂标本墙'}</button>`
+                        : ''
+                    }
+                    <button class="btn-gold" data-action="close-modal">收起详情</button>
+                  `
+                  : `
+                    <button class="btn-emerald" data-action="appraisal-livewell">📦 收入渔护</button>
+                    <button class="btn-outline" data-action="appraisal-mount">${alreadyMounted ? '✓ 已挂标本墙' : '🖼 挂标本墙'}</button>
+                    <button class="btn-gold num-val" data-action="appraisal-sell">💰 直接售卖 (+${(record.valueCoins + (sf ? sf.valueCoins : 0)).toLocaleString()})</button>
+                  `
+              }
+            </div>
+            ${
+              autoCloseSec !== null
+                ? `<div id="appraisal-auto-close" class="num-val" style="margin-top:8px;font-size:12px;color:#9db0cc;">
+                     挂机中 · ${autoCloseSec} 秒后自动收入渔护并收起
+                   </div>`
+                : ''
             }
           </div>
-          ${
-            autoCloseSec !== null
-              ? `<div id="appraisal-auto-close" style="margin-top:10px;font-size:12px;color:#9db0cc;">
-                   挂机中 · ${autoCloseSec} 秒后自动收入渔护并收起
-                 </div>`
-              : ''
-          }
         </div>
       </div>
     </div>

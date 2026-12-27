@@ -322,7 +322,8 @@ function renderSideRail(): void {
   const s = ctrl.state;
   const rates = ctrl.getLiveGradeRates();
   const buffs = ctrl.getActiveBuffs();
-  const hideRailForFight = ctrl.phase === 'fighting' && window.innerWidth <= 720;
+  const hideRailForFight =
+    ctrl.phase === 'fighting' && (window.innerWidth <= 720 || window.innerHeight <= 540);
   sideRailEl.style.display = hideRailForFight ? 'none' : 'flex';
 
   if (sideRailCollapsed) {
