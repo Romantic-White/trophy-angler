@@ -28,6 +28,7 @@ import {
 import { GameController, OfflineSummary } from '../engine/GameController';
 import { CatchRecord, ChestReward, ChestTier, FishingStyle, SaveState } from '../types';
 import { getFishAssetUrl } from '../utils/fishArt';
+import { isFullscreenActive, isFullscreenSupported } from '../utils/fullscreen';
 import { computeGearPower, exportSaveCode } from '../utils/storage';
 
 export type ActiveModalType =
@@ -1336,14 +1337,21 @@ export function renderSaveModal(
 
           <div style="border-top:1px solid rgba(255,255,255,0.1);padding-top:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
             <span style="font-size:12px;color:#9aa8c4;">神竿钓王 Trophy Angler ${APP_VERSION} · ${AUTHOR_SIGNATURE}</span>
-            ${
-              resetConfirming
-                ? `<div style="display:flex;gap:6px;">
-                     <button class="btn-outline" data-action="cancel-reset">取消</button>
-                     <button class="btn-danger" data-action="confirm-reset">确认清空存档</button>
-                   </div>`
-                : `<button class="btn-danger" data-action="ask-reset">重置本地存档</button>`
-            }
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              ${
+                isFullscreenSupported()
+                  ? `<button class="btn-outline" data-action="toggle-fullscreen">${
+                      isFullscreenActive() ? '✕ 退出全屏' : '⛶ 全屏显示'
+                    }</button>`
+                  : ''
+              }
+              ${
+                resetConfirming
+                  ? `<button class="btn-outline" data-action="cancel-reset">取消</button>
+                     <button class="btn-danger" data-action="confirm-reset">确认清空存档</button>`
+                  : `<button class="btn-danger" data-action="ask-reset">重置本地存档</button>`
+              }
+            </div>
           </div>
         </div>
       </div>

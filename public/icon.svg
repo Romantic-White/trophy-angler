@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="seaBg" cx="50%" cy="46%" r="65%">
+      <stop offset="0%" stop-color="#15304A"/>
+      <stop offset="100%" stop-color="#07111D"/>
+    </radialGradient>
+    <linearGradient id="goldFish" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFE68A"/>
+      <stop offset="100%" stop-color="#CE942A"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#seaBg)"/>
+  <circle cx="256" cy="256" r="184" fill="none" stroke="#F5D26B" stroke-width="11"/>
+  <circle cx="256" cy="256" r="166" fill="none" stroke="#64EFFF" stroke-width="4" stroke-opacity="0.35"/>
+  <!-- Water Waves -->
+  <path d="M128 348 Q192 324 256 348 T384 348" fill="none" stroke="#64EFFF" stroke-width="9" stroke-linecap="round" stroke-opacity="0.78"/>
+  <path d="M150 378 Q203 358 256 378 T362 378" fill="none" stroke="#64EFFF" stroke-width="7" stroke-linecap="round" stroke-opacity="0.52"/>
+  <!-- Fishing Line & Golden Hook -->
+  <line x1="312" y1="74" x2="312" y2="102" stroke="#64EFFF" stroke-width="5" stroke-opacity="0.85"/>
+  <circle cx="312" cy="113" r="11" fill="none" stroke="#FFE894" stroke-width="7"/>
+  <path d="M312 124 V169 A23 23 0 0 0 358 169 V152 L346 164" fill="none" stroke="#FFE07A" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Golden Trophy Fish -->
+  <polygon points="287,202 240,154 205,210" fill="#F5CA58"/>
+  <polygon points="369,240 317,200 246,195 184,230 128,190 154,251 128,312 184,276 251,307 322,292" fill="url(#goldFish)"/>
+  <line x1="297" y1="230" x2="287" y2="274" stroke="#0C1B2A" stroke-width="6" stroke-linecap="round" stroke-opacity="0.72"/>
+  <circle cx="325" cy="240" r="11" fill="#0C1B2A"/>
+  <circle cx="325" cy="240" r="5" fill="#64EFFF"/>
+</svg>

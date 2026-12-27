@@ -40,6 +40,13 @@ import {
 } from './ui/modals';
 import { preloadAllFishSprites } from './utils/fishArt';
 import {
+  getFullscreenIconSvg,
+  isFullscreenActive,
+  isFullscreenSupported,
+  onFullscreenChange,
+  toggleFullscreen
+} from './utils/fullscreen';
+import {
   generateLivewellReportDataUrl,
   generateTrophyPosterDataUrl,
   triggerDownloadDataUrl
@@ -231,8 +238,12 @@ function renderHud(): void {
           totalChests > 0 ? `<span class="badge-dot">${totalChests}</span>` : ''
         }
       </button>
-      <button class="nav-btn icon-only-btn" data-action="toggle-sound">${s.soundEnabled ? '🔊' : '🔇'}</button>
-      <button class="nav-btn icon-only-btn" data-action="open-modal" data-modal="save">💾</button>
+      <button class="nav-btn icon-only-btn" data-action="toggle-sound" aria-label="${s.soundEnabled ? '静音' : '开启音效'}">${s.soundEnabled ? '🔊' : '🔇'}</button>${
+        isFullscreenSupported()
+          ? `<button class="nav-btn icon-only-btn fs-toggle-btn ${isFullscreenActive() ? 'is-fs-active' : ''}" data-action="toggle-fullscreen" title="${isFullscreenActive() ? '退出全屏' : '全屏'}" aria-label="${isFullscreenActive() ? '退出全屏' : '全屏'}">${getFullscreenIconSvg(isFullscreenActive())}</button>`
+          : ''
+      }
+      <button class="nav-btn icon-only-btn" data-action="open-modal" data-modal="save" aria-label="存档与设置">💾</button>
     </div>
   `;
 
@@ -762,6 +773,9 @@ root.addEventListener('click', (e) => {
     case 'toggle-sound':
       ctrl.toggleSound();
       break;
+    case 'toggle-fullscreen':
+      void toggleFullscreen();
+      break;
     case 'toggle-rail':
       sideRailCollapsed = !sideRailCollapsed;
       renderSideRail();
@@ -950,6 +964,14 @@ root.addEventListener('click', (e) => {
 window.addEventListener('resize', () => {
   fishingCanvas.resize();
   renderHud();
+});
+
+onFullscreenChange(() => {
+  fishingCanvas.resize();
+  renderHud();
+  if (activeModal === 'save') {
+    renderModal(true);
+  }
 });
 
 renderHud();

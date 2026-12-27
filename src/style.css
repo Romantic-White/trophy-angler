@@ -56,7 +56,7 @@ body,
   overflow: hidden;
   background: var(--bg-obsidian);
   color: var(--text-main);
-  font-family: 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-family: 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', -apple-system, sans-serif;
   -webkit-text-size-adjust: 100%;
 }
 
@@ -201,6 +201,20 @@ button {
 
 .icon-only-btn {
   padding: 6px 9px;
+}
+
+.fs-toggle-btn {
+  justify-content: center;
+}
+
+.fs-toggle-btn .fs-icon-svg {
+  display: block;
+}
+
+.fs-toggle-btn.is-fs-active {
+  border-color: var(--gold-main);
+  color: var(--gold-main);
+  box-shadow: 0 0 10px rgba(245, 210, 107, 0.25);
 }
 
 .sea-tabs::-webkit-scrollbar {
@@ -1815,6 +1829,12 @@ button {
     justify-content: center;
   }
 
+  .hud-right-clean .fs-toggle-btn {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
+  }
+
   .side-rail {
     top: calc(98px + env(safe-area-inset-top, 0px));
     left: calc(10px + env(safe-area-inset-left, 0px));
@@ -1929,6 +1949,25 @@ button {
   }
 }
 
+@media (max-width: 440px) {
+  .hud-right-clean {
+    gap: 4px;
+  }
+
+  .hud-right-clean .stat-pill {
+    padding: 4px 6px;
+    font-size: 10.5px;
+  }
+
+  .hud-right-clean .nav-btn:not(.icon-only-btn) {
+    padding: 5px 6px;
+  }
+
+  .hud-right-clean .nav-btn:not(.icon-only-btn) .nav-ico {
+    display: none;
+  }
+}
+
 /* ===== Mobile Landscape Adaptation (844x390 / 740x360: >=72% open sea + rod) ===== */
 @media (orientation: landscape) and (max-height: 540px) {
   .top-hud {
@@ -1936,7 +1975,7 @@ button {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    max-height: calc(40px + env(safe-area-inset-top, 0px));
+    max-height: calc(48px + env(safe-area-inset-top, 0px));
     padding: calc(4px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px)) 4px calc(10px + env(safe-area-inset-left, 0px));
   }
 
@@ -2000,8 +2039,15 @@ button {
     padding: 0 7px;
   }
 
+  .hud-right-clean .fs-toggle-btn {
+    min-width: 40px;
+    min-height: 40px;
+    height: 40px;
+    padding: 0;
+  }
+
   .side-rail {
-    top: calc(44px + env(safe-area-inset-top, 0px));
+    top: calc(50px + env(safe-area-inset-top, 0px));
     left: calc(10px + env(safe-area-inset-left, 0px));
     right: auto;
     max-width: 320px;
