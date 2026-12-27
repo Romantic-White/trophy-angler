@@ -53,10 +53,10 @@ import {
 } from './utils/poster';
 import {
   createInitialSave,
-  exportSaveCode,
+  exportSaveCodeAsync,
   exportSaveJson,
   loadLocalSave,
-  parseSaveImport
+  parseSaveImportAsync
 } from './utils/storage';
 
 const root = document.getElementById('app')!;
@@ -100,6 +100,9 @@ let pendingOffline: OfflineSummary | null = null;
 let importPreview: SaveState | null = null;
 let importError: string | null = null;
 let resetConfirming = false;
+let cachedSaveCode = '';
+let cachedSaveCodeVersion: 1 | 2 = 2;
+let saveCodeSeq = 0;
 // Default collapsed to keep sky & ocean view wide open!
 let sideRailCollapsed = true;
 
@@ -515,7 +518,14 @@ function renderModal(preserveScroll = true): void {
   } else if (activeModal === 'workshop') {
     modalLayerEl.innerHTML = renderWorkshopModal(ctrl, workshopTab, workshopSlot);
   } else if (activeModal === 'save') {
-    modalLayerEl.innerHTML = renderSaveModal(ctrl, importPreview, importError, resetConfirming);
+    modalLayerEl.innerHTML = renderSaveModal(
+      ctrl,
+      cachedSaveCode,
+      cachedSaveCodeVersion,
+      importPreview,
+      importError,
+      resetConfirming
+    );
     bindSaveFileInput();
   } else if (activeModal === 'appraisal' && pendingAppraisal) {
     const alreadyMounted = ctrl.state.trophyWall.some(
@@ -574,6 +584,25 @@ function runAppraisalRollAnimation(): void {
   requestAnimationFrame(step);
 }
 
+function refreshSaveExportCode(): void {
+  const seq = ++saveCodeSeq;
+  cachedSaveCode = '';
+  void exportSaveCodeAsync(ctrl.state).then(({ code, version }) => {
+    if (seq !== saveCodeSeq || activeModal !== 'save') return;
+    cachedSaveCode = code;
+    cachedSaveCodeVersion = version;
+    const ta = document.getElementById('export-save-code') as HTMLTextAreaElement | null;
+    if (ta) {
+      ta.value = code;
+    }
+    const header = ta?.previousElementSibling as HTMLElement | null;
+    if (header) {
+      const fmtLabel = version === 2 ? 'ANGLER2 压缩存档码' : 'ANGLER1 单行存档码';
+      header.textContent = `1. 导出当前进度（${fmtLabel} · 共 ${code.length} 字符 · FNV-1a 校验）`;
+    }
+  });
+}
+
 function bindSaveFileInput(): void {
   const input = document.getElementById('import-json-file') as HTMLInputElement | null;
   if (!input) return;
@@ -583,15 +612,17 @@ function bindSaveFileInput(): void {
     const reader = new FileReader();
     reader.onload = () => {
       const text = typeof reader.result === 'string' ? reader.result : '';
-      const res = parseSaveImport(text);
-      if (!res.ok || !res.state) {
-        importPreview = null;
-        importError = res.error || '导入失败。';
-      } else {
-        importPreview = res.state;
-        importError = null;
-      }
-      renderModal();
+      void parseSaveImportAsync(text).then((res) => {
+        if (activeModal !== 'save') return;
+        if (!res.ok || !res.state) {
+          importPreview = null;
+          importError = res.error || '导入失败。';
+        } else {
+          importPreview = res.state;
+          importError = null;
+        }
+        renderModal();
+      });
     };
     reader.readAsText(file);
   };
@@ -731,6 +762,9 @@ root.addEventListener('click', (e) => {
       importPreview = null;
       importError = null;
       resetConfirming = false;
+      if (m === 'save') {
+        refreshSaveExportCode();
+      }
       renderModal(false);
       break;
     }
@@ -897,16 +931,24 @@ root.addEventListener('click', (e) => {
       }
       break;
     case 'copy-save-code': {
-      const code = exportSaveCode(ctrl.state);
-      navigator.clipboard
-        ?.writeText(code)
-        .then(() => showToast('已复制 ANGLER1: 存档码到剪贴板。', 'gold'))
-        .catch(() => {
-          const ta = document.getElementById('export-save-code') as HTMLTextAreaElement | null;
-          ta?.select();
-          document.execCommand('copy');
-          showToast('已复制存档码。', 'gold');
-        });
+      void (cachedSaveCode
+        ? Promise.resolve({ code: cachedSaveCode, version: cachedSaveCodeVersion })
+        : exportSaveCodeAsync(ctrl.state)
+      ).then(({ code, version }) => {
+        const prefixLabel = version === 2 ? 'ANGLER2:' : 'ANGLER1:';
+        navigator.clipboard
+          ?.writeText(code)
+          .then(() => showToast(`已复制 ${prefixLabel} 存档码（${code.length} 字符）到剪贴板。`, 'gold'))
+          .catch(() => {
+            const ta = document.getElementById('export-save-code') as HTMLTextAreaElement | null;
+            if (ta) {
+              ta.value = code;
+              ta.select();
+            }
+            document.execCommand('copy');
+            showToast('已复制存档码。', 'gold');
+          });
+      });
       break;
     }
     case 'download-save-json': {
@@ -915,20 +957,23 @@ root.addEventListener('click', (e) => {
       const url = URL.createObjectURL(blob);
       triggerDownloadDataUrl(url, `trophy-angler-save-${Date.now()}.json`);
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast('已导出 ANGLER1 存档 .json 文件。', 'gold');
+      showToast('已导出 ANGLER 存档 .json 文件。', 'gold');
       break;
     }
     case 'parse-import-code': {
       const ta = document.getElementById('import-save-input') as HTMLTextAreaElement | null;
-      const res = parseSaveImport(ta?.value || '');
-      if (!res.ok || !res.state) {
-        importPreview = null;
-        importError = res.error || '解析失败。';
-      } else {
-        importPreview = res.state;
-        importError = null;
-      }
-      renderModal();
+      const rawVal = ta?.value || '';
+      void parseSaveImportAsync(rawVal).then((res) => {
+        if (activeModal !== 'save') return;
+        if (!res.ok || !res.state) {
+          importPreview = null;
+          importError = res.error || '解析失败。';
+        } else {
+          importPreview = res.state;
+          importError = null;
+        }
+        renderModal();
+      });
       break;
     }
     case 'confirm-import-save':

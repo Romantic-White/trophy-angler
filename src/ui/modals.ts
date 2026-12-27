@@ -29,7 +29,7 @@ import { GameController, OfflineSummary } from '../engine/GameController';
 import { CatchRecord, ChestReward, ChestTier, FishingStyle, SaveState } from '../types';
 import { getFishAssetUrl } from '../utils/fishArt';
 import { isFullscreenActive, isFullscreenSupported } from '../utils/fullscreen';
-import { computeGearPower, exportSaveCode } from '../utils/storage';
+import { computeGearPower } from '../utils/storage';
 
 export type ActiveModalType =
   | null
@@ -1273,12 +1273,15 @@ export function renderChestResultModal(tier: ChestTier, rewards: ChestReward[]):
 }
 
 export function renderSaveModal(
-  ctrl: GameController,
+  _ctrl: GameController,
+  exportCode: string,
+  exportCodeVersion: 1 | 2,
   importPreview: SaveState | null,
   importError: string | null,
   resetConfirming: boolean
 ): string {
-  const code = exportSaveCode(ctrl.state);
+  const fmtLabel = exportCodeVersion === 2 ? 'ANGLER2 压缩存档码' : 'ANGLER1 单行存档码';
+  const charCountLabel = exportCode ? `共 ${exportCode.length} 字符` : '生成中…';
   return `
     <div class="modal-backdrop" data-close-modal="1">
       <div class="modal-panel narrow">
@@ -1289,9 +1292,9 @@ export function renderSaveModal(
         <div class="modal-body" style="display:flex;flex-direction:column;gap:14px;">
           <div>
             <div style="font-size:13px;font-weight:800;color:var(--gold-main);margin-bottom:6px;">
-              1. 导出当前进度（ANGLER1 单行存档码 · 含 FNV-1a 校验）
+              1. 导出当前进度（${fmtLabel} · ${charCountLabel} · FNV-1a 校验）
             </div>
-            <textarea class="save-textarea" id="export-save-code" readonly>${escapeHtml(code)}</textarea>
+            <textarea class="save-textarea" id="export-save-code" readonly>${escapeHtml(exportCode)}</textarea>
             <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
               <button class="btn-gold" data-action="copy-save-code">📋 复制存档码</button>
               <button class="btn-outline" data-action="download-save-json">⬇ 导出 .json 文件</button>
@@ -1300,9 +1303,9 @@ export function renderSaveModal(
 
           <div style="border-top:1px solid rgba(255,255,255,0.1);padding-top:12px;">
             <div style="font-size:13px;font-weight:800;color:#6ef0ff;margin-bottom:6px;">
-              2. 导入存档（粘贴 ANGLER1: 存档码或选择 .json 文件）
+              2. 导入存档（支持 ANGLER2:、旧版 ANGLER1: 存档码或 .json 文件）
             </div>
-            <textarea class="save-textarea" id="import-save-input" placeholder="在此粘贴 ANGLER1:... 存档码"></textarea>
+            <textarea class="save-textarea" id="import-save-input" placeholder="在此粘贴 ANGLER2:... 或旧版 ANGLER1:... 存档码"></textarea>
             <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
               <button class="btn-outline" data-action="parse-import-code">🔍 校验并预览</button>
               <label class="btn-outline" style="display:inline-flex;align-items:center;cursor:pointer;">
