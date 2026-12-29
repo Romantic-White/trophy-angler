@@ -68,6 +68,25 @@ interface BellVoiceOptions {
   priority?: boolean;
 }
 
+interface BrassVoiceOptions {
+  bus?: BusKind;
+  type: 'sawtooth' | 'triangle' | 'sine';
+  freq: number;
+  endFreq?: number;
+  pitchBendTime?: number;
+  duration: number;
+  volume: number;
+  delay?: number;
+  attack: number;
+  hold?: number;
+  filterStartFreq: number;
+  filterPeakFreq: number;
+  filterEndFreq: number;
+  filterQ?: number;
+  pan?: number;
+  priority?: boolean;
+}
+
 const MASTER_NOMINAL_GAIN = 0.9;
 const AMBIENCE_BUS_TRIM = 0.85;
 const SFX_BUS_TRIM = 0.92;
@@ -210,6 +229,7 @@ const TIME_SHADING: Record<TimeOfDay, { cutoffMult: number; gainMult: number }> 
 const AURORA_PENTATONIC_HZ = [587.33, 659.25, 739.99, 880.0, 987.77, 1174.66];
 const CELESTIAL_SCALE_HZ = [523.25, 587.33, 659.25, 783.99, 880.0, 987.77];
 const LURE_PENTATONIC_RATIOS = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4, 5 / 2, 3];
+const STREAK_MARIMBA_HZ = [392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -1386,6 +1406,108 @@ class SoundEngine {
     });
   }
 
+  private playBrassVoice(opts: BrassVoiceOptions): void {
+    const bus = opts.bus ?? 'sfx';
+    const ctx = this.prepareSfxPlayback(bus);
+    const dest = this.getBusDestination(bus);
+    if (!ctx || !dest) return;
+
+    const voiceCap = opts.priority ? MAX_SFX_VOICES : MAX_SFX_VOICES - 8;
+    if (this.activeVoices >= voiceCap) return;
+
+    const start = Math.max(ctx.currentTime, ctx.currentTime + (opts.delay ?? 0));
+    const dur = Math.max(0.08, opts.duration);
+    const attack = clamp(opts.attack, 0.008, dur * 0.65);
+    const hold = clamp(opts.hold ?? 0, 0, Math.max(0, dur * 0.82 - attack));
+    const releaseStart = start + attack + hold;
+    const peakTime = start + attack + hold * 0.65;
+    const peakVol = Math.max(0.0002, opts.volume);
+
+    const osc = ctx.createOscillator();
+    osc.type = opts.type;
+    osc.frequency.setValueAtTime(Math.max(20, opts.freq), start);
+    if (opts.endFreq !== undefined) {
+      const glideEnd =
+        opts.pitchBendTime !== undefined
+          ? start + clamp(opts.pitchBendTime, 0.01, dur)
+          : start + dur;
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, opts.endFreq), glideEnd);
+    }
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.setValueAtTime(opts.filterQ ?? 0.95, start);
+    filter.frequency.setValueAtTime(Math.max(30, opts.filterStartFreq), start);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(30, opts.filterPeakFreq), peakTime);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(30, opts.filterEndFreq), start + dur);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, start);
+    env.gain.linearRampToValueAtTime(peakVol, start + attack);
+    if (hold > 0.005) {
+      env.gain.linearRampToValueAtTime(peakVol * 0.92, releaseStart);
+    }
+    env.gain.exponentialRampToValueAtTime(0.0001, start + dur * 0.96);
+    env.gain.linearRampToValueAtTime(0, start + dur);
+
+    osc.connect(filter);
+    filter.connect(env);
+
+    const cleanupNodes: AudioNode[] = [osc, filter, env];
+    this.connectWithPan(ctx, env, dest, opts.pan, cleanupNodes);
+    this.trackVoiceCleanup(osc, cleanupNodes);
+
+    osc.start(start);
+    osc.stop(start + dur + 0.02);
+  }
+
+  private playMarimbaNote(
+    freq: number,
+    delay: number,
+    duration: number,
+    volume: number,
+    pan?: number
+  ): void {
+    this.playTone({
+      bus: 'ui',
+      type: 'sine',
+      freq,
+      duration,
+      volume,
+      delay,
+      attack: 0.003,
+      pan,
+      priority: true
+    });
+    // Signature wooden marimba 4th-harmonic knock overtone
+    this.playTone({
+      bus: 'ui',
+      type: 'triangle',
+      freq: freq * 3.98,
+      duration: Math.min(0.048, duration * 0.24),
+      volume: volume * 0.25,
+      delay,
+      attack: 0.002,
+      filterType: 'lowpass',
+      filterFreq: Math.min(4600, freq * 5.2),
+      pan,
+      priority: true
+    });
+    this.playNoise({
+      bus: 'ui',
+      kind: 'warm',
+      duration: 0.013,
+      volume: volume * 0.2,
+      delay,
+      attack: 0.0015,
+      filterType: 'bandpass',
+      filterFreq: 1120,
+      filterQ: 2.0,
+      pan,
+      priority: true
+    });
+  }
+
   // ==================== Public Tactile Foley SFX ====================
 
   playCast(): void {
@@ -2320,6 +2442,446 @@ class SoundEngine {
       filterQ: 2.5,
       priority: true
     });
+  }
+
+  playBossHorn(): void {
+    this.duckAmbience(0.42, 1.5, 0.55);
+
+    // Horn breath onset over open sea
+    this.playNoise({
+      kind: 'warm',
+      duration: 0.55,
+      volume: 0.055,
+      attack: 0.16,
+      filterType: 'bandpass',
+      filterFreq: 190,
+      filterEndFreq: 360,
+      filterQ: 1.2,
+      priority: true
+    });
+
+    // Sub-octave maritime hull weight (55 Hz)
+    this.playBrassVoice({
+      type: 'sine',
+      freq: 55,
+      duration: 1.65,
+      volume: 0.12,
+      attack: 0.24,
+      hold: 0.52,
+      filterStartFreq: 110,
+      filterPeakFreq: 165,
+      filterEndFreq: 95,
+      filterQ: 0.7,
+      priority: true
+    });
+
+    // Deep resonant maritime bronze foghorn fifth chord (110 Hz + 165 Hz)
+    const hornNotes = [
+      { freq: 110, delay: 0, sawVol: 0.088, triVol: 0.125, pan: -0.18, lpStart: 240, lpPeak: 860, lpEnd: 380 },
+      { freq: 165, delay: 0.03, sawVol: 0.078, triVol: 0.11, pan: 0.2, lpStart: 300, lpPeak: 960, lpEnd: 430 }
+    ];
+
+    for (const h of hornNotes) {
+      this.playBrassVoice({
+        type: 'sawtooth',
+        freq: h.freq * 0.992,
+        endFreq: h.freq,
+        pitchBendTime: 0.14,
+        delay: h.delay,
+        duration: 1.64,
+        volume: h.sawVol,
+        attack: 0.21,
+        hold: 0.52,
+        filterStartFreq: h.lpStart,
+        filterPeakFreq: h.lpPeak,
+        filterEndFreq: h.lpEnd,
+        filterQ: 1.15,
+        pan: h.pan,
+        priority: true
+      });
+      this.playBrassVoice({
+        type: 'triangle',
+        freq: h.freq * 1.003,
+        delay: h.delay,
+        duration: 1.68,
+        volume: h.triVol,
+        attack: 0.19,
+        hold: 0.54,
+        filterStartFreq: h.lpStart + 120,
+        filterPeakFreq: h.lpPeak + 220,
+        filterEndFreq: h.lpEnd + 80,
+        filterQ: 0.85,
+        pan: -h.pan,
+        priority: true
+      });
+    }
+
+    // Subtle upper bronze resonance (220 Hz)
+    this.playBrassVoice({
+      type: 'triangle',
+      freq: 220,
+      delay: 0.09,
+      duration: 1.38,
+      volume: 0.044,
+      attack: 0.22,
+      hold: 0.36,
+      filterStartFreq: 460,
+      filterPeakFreq: 980,
+      filterEndFreq: 420,
+      filterQ: 0.85,
+      priority: true
+    });
+
+    // Distant sea-mist horizon echo tail
+    this.playTone({
+      type: 'sine',
+      freq: 110,
+      duration: 1.45,
+      volume: 0.03,
+      delay: 0.38,
+      attack: 0.26,
+      filterType: 'lowpass',
+      filterFreq: 340,
+      pan: 0.24,
+      priority: true
+    });
+    this.playTone({
+      type: 'triangle',
+      freq: 165,
+      duration: 1.4,
+      volume: 0.024,
+      delay: 0.41,
+      attack: 0.26,
+      filterType: 'lowpass',
+      filterFreq: 380,
+      pan: -0.24,
+      priority: true
+    });
+  }
+
+  playBossPhaseShift(): void {
+    this.duckAmbience(0.45, 1.1, 0.42);
+
+    // Resonant low war-drum thud
+    this.playTone({
+      type: 'sine',
+      freq: 134,
+      endFreq: 42,
+      duration: 0.44,
+      volume: 0.22,
+      attack: 0.005,
+      priority: true
+    });
+    this.playTone({
+      type: 'triangle',
+      freq: 198,
+      endFreq: 74,
+      duration: 0.17,
+      volume: 0.125,
+      attack: 0.003,
+      filterType: 'lowpass',
+      filterFreq: 440,
+      priority: true
+    });
+    this.playNoise({
+      kind: 'warm',
+      duration: 0.09,
+      volume: 0.135,
+      attack: 0.003,
+      filterType: 'bandpass',
+      filterFreq: 320,
+      filterEndFreq: 120,
+      filterQ: 1.3,
+      priority: true
+    });
+
+    // Heavy deep water eruption
+    this.playNoise({
+      kind: 'warm',
+      duration: 0.8,
+      volume: 0.205,
+      delay: 0.02,
+      attack: 0.045,
+      filterType: 'bandpass',
+      filterFreq: 190,
+      filterEndFreq: 780,
+      filterQ: 0.95,
+      priority: true
+    });
+    this.playNoise({
+      kind: 'white',
+      duration: 0.48,
+      volume: 0.1,
+      delay: 0.05,
+      attack: 0.035,
+      filterType: 'bandpass',
+      filterFreq: 1900,
+      filterEndFreq: 520,
+      filterQ: 1.1,
+      priority: true
+    });
+    this.playWaterPlop(175, 0.11, 0.075, -0.22);
+    this.playWaterPlop(230, 0.19, 0.068, 0.24);
+
+    // Rising tense brass swell
+    const swellVoices = [
+      { from: 98.0, to: 116.54, delay: 0.1, dur: 0.98, sawVol: 0.078, triVol: 0.11, pan: -0.22, lpPeak: 1260 },
+      { from: 146.83, to: 174.61, delay: 0.14, dur: 0.94, sawVol: 0.068, triVol: 0.098, pan: 0.22, lpPeak: 1520 }
+    ];
+    for (const v of swellVoices) {
+      this.playBrassVoice({
+        type: 'sawtooth',
+        freq: v.from,
+        endFreq: v.to,
+        delay: v.delay,
+        duration: v.dur,
+        volume: v.sawVol,
+        attack: 0.34,
+        hold: 0.18,
+        filterStartFreq: 280,
+        filterPeakFreq: v.lpPeak,
+        filterEndFreq: 680,
+        filterQ: 1.15,
+        pan: v.pan,
+        priority: true
+      });
+      this.playBrassVoice({
+        type: 'triangle',
+        freq: v.from * 1.003,
+        endFreq: v.to * 1.003,
+        delay: v.delay,
+        duration: v.dur,
+        volume: v.triVol,
+        attack: 0.32,
+        hold: 0.18,
+        filterStartFreq: 380,
+        filterPeakFreq: v.lpPeak + 200,
+        filterEndFreq: 760,
+        filterQ: 0.85,
+        pan: -v.pan,
+        priority: true
+      });
+    }
+
+    // Upper brass tension partial
+    this.playBrassVoice({
+      type: 'triangle',
+      freq: 233.08,
+      endFreq: 261.63,
+      delay: 0.22,
+      duration: 0.82,
+      volume: 0.052,
+      attack: 0.3,
+      hold: 0.14,
+      filterStartFreq: 540,
+      filterPeakFreq: 1750,
+      filterEndFreq: 900,
+      filterQ: 0.9,
+      priority: true
+    });
+  }
+
+  playSonarPing(): void {
+    // Primary phosphor sonar ping: 1320 Hz pure sine + resonant 1324 Hz shimmer tail over 0.9s
+    this.playTone({
+      type: 'sine',
+      freq: 1320,
+      duration: 0.9,
+      volume: 0.115,
+      attack: 0.004,
+      priority: true
+    });
+    this.playTone({
+      type: 'sine',
+      freq: 1324,
+      duration: 0.9,
+      volume: 0.066,
+      attack: 0.008,
+      priority: true
+    });
+    // Subtle crisp transducer onset transient
+    this.playTone({
+      type: 'sine',
+      freq: 2640,
+      duration: 0.055,
+      volume: 0.026,
+      attack: 0.002,
+      priority: true
+    });
+
+    // Faint submerged return echo at +0.28s
+    this.playTone({
+      type: 'sine',
+      freq: 1318,
+      duration: 0.68,
+      volume: 0.032,
+      delay: 0.28,
+      attack: 0.01,
+      filterType: 'bandpass',
+      filterFreq: 1320,
+      filterQ: 2.0,
+      pan: 0.24,
+      priority: true
+    });
+    this.playTone({
+      type: 'sine',
+      freq: 1323,
+      duration: 0.64,
+      volume: 0.019,
+      delay: 0.28,
+      attack: 0.012,
+      pan: 0.24,
+      priority: true
+    });
+  }
+
+  playCookSizzle(): void {
+    const pitch = jitter(1, 0.04);
+
+    // High-bandpass culinary skillet sizzle burst (0.45s)
+    this.playNoise({
+      kind: 'white',
+      duration: 0.45,
+      volume: 0.105,
+      attack: 0.02,
+      filterType: 'bandpass',
+      filterFreq: 5200 * pitch,
+      filterEndFreq: 3100 * pitch,
+      filterQ: 1.55,
+      priority: true
+    });
+    // Warm searing steam body
+    this.playNoise({
+      kind: 'warm',
+      duration: 0.42,
+      volume: 0.058,
+      delay: 0.015,
+      attack: 0.035,
+      filterType: 'bandpass',
+      filterFreq: 2350 * pitch,
+      filterEndFreq: 1400 * pitch,
+      filterQ: 1.2,
+      priority: true
+    });
+
+    // Delicate butter-oil micro-crackles across the 0.45s sear
+    const crackleOffsets = [0.045, 0.125, 0.22, 0.31];
+    for (let i = 0; i < crackleOffsets.length; i++) {
+      this.playNoise({
+        kind: 'white',
+        duration: randRange(0.018, 0.028),
+        volume: randRange(0.044, 0.062),
+        delay: crackleOffsets[i] + randRange(0, 0.022),
+        attack: 0.002,
+        filterType: 'bandpass',
+        filterFreq: randRange(5500, 7600),
+        filterQ: 3.2,
+        pan: (i % 2 === 0 ? -1 : 1) * randRange(0.08, 0.22),
+        priority: true
+      });
+    }
+
+    // Warm woody plate set-down + ceramic clink chime
+    this.playTone({
+      type: 'sine',
+      freq: 245 * pitch,
+      endFreq: 138 * pitch,
+      duration: 0.055,
+      volume: 0.082,
+      delay: 0.36,
+      attack: 0.003,
+      priority: true
+    });
+    this.playBell({
+      freq: 880 * pitch,
+      duration: 0.22,
+      volume: 0.072,
+      delay: 0.38,
+      attack: 0.003,
+      harmonicRatio: 2.0,
+      harmonicGain: 0.18,
+      partialRatio: 2.756,
+      partialGain: 0.08,
+      pan: -0.1,
+      priority: true
+    });
+    this.playBell({
+      freq: 1174.66 * pitch,
+      duration: 0.34,
+      volume: 0.08,
+      delay: 0.445,
+      attack: 0.003,
+      harmonicRatio: 2.0,
+      harmonicGain: 0.16,
+      pan: 0.1,
+      priority: true
+    });
+  }
+
+  playFeedSplash(): void {
+    const count = Math.random() < 0.35 ? 2 : 3;
+
+    // Soft dry pellet scatter tap
+    this.playNoise({
+      kind: 'white',
+      duration: 0.032,
+      volume: 0.02,
+      attack: 0.004,
+      filterType: 'bandpass',
+      filterFreq: 2900,
+      filterQ: 1.8,
+      priority: true
+    });
+
+    // 2-3 playful rising sine-drop water bubbles
+    let offset = 0.01;
+    for (let i = 0; i < count; i++) {
+      const baseFreq = (420 + i * 82) * jitter(1, 0.06);
+      const pan = (i - (count - 1) * 0.5) * 0.26 + randRange(-0.07, 0.07);
+      this.playTone({
+        type: 'sine',
+        freq: baseFreq,
+        endFreq: baseFreq * randRange(1.88, 2.24),
+        duration: randRange(0.052, 0.074),
+        volume: randRange(0.07, 0.09),
+        delay: offset,
+        attack: 0.004,
+        filterType: 'lowpass',
+        filterFreq: 2500,
+        pan,
+        priority: true
+      });
+      this.playNoise({
+        kind: 'warm',
+        duration: 0.042,
+        volume: 0.022,
+        delay: offset,
+        attack: 0.005,
+        filterType: 'bandpass',
+        filterFreq: 1650,
+        filterEndFreq: 860,
+        filterQ: 1.8,
+        pan,
+        priority: true
+      });
+      offset += randRange(0.058, 0.084);
+    }
+  }
+
+  playStreakChime(streak: number): void {
+    const safeStreak = Number.isFinite(streak) ? Math.max(1, Math.floor(streak)) : 1;
+    const maxBaseIdx = STREAK_MARIMBA_HZ.length - 3;
+    const baseIdx = clamp(safeStreak - 1, 0, maxBaseIdx);
+    const f1 = STREAK_MARIMBA_HZ[baseIdx];
+    const f2 = STREAK_MARIMBA_HZ[baseIdx + 2];
+
+    this.playMarimbaNote(f1, 0, 0.22, 0.084, -0.1);
+    this.playMarimbaNote(f2, 0.068, 0.32, 0.094, 0.1);
+
+    if (safeStreak >= 5) {
+      const crownFreq = Math.min(1567.98, f1 * 2);
+      this.playMarimbaNote(crownFreq, 0.136, 0.36, 0.05, 0);
+    }
   }
 }
 

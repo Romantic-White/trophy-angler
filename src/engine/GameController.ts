@@ -2,10 +2,12 @@ import {
   ACHIEVEMENT_MAP,
   ACHIEVEMENTS,
   ANGLER_RANKS,
+  AQUARIUM_THEME_MAP,
   BAIT_MAP,
   BOAT_UPGRADE_MAP,
   CHARM_MAP,
   CHARMS,
+  CHEF_RANKS,
   CHEST_MAP,
   CHUM_MAP,
   CONTRACT_TEMPLATES,
@@ -15,6 +17,10 @@ import {
   FISH_GRADES,
   FISH_MAP,
   FISH_SPECIES,
+  FISHING_STYLE_META,
+  GALLEY_RECIPE_MAP,
+  GALLEY_RECIPES,
+  GEAR_SYNERGY_MAP,
   GRADE_ORDER,
   LINE_MAP,
   LINES,
@@ -28,9 +34,12 @@ import {
   REELS,
   ROD_MAP,
   RODS,
+  SEA_BOSS_BY_SEA,
+  SEA_BOSS_MAP,
   SEA_MAP,
   STANCE_META,
   STAR_FISH_PREFIXES,
+  TACKLE_TUNINGS,
   TIDE_PHASE_META,
   TIME_OF_DAY_META,
   TOURNAMENT_MAP,
@@ -43,8 +52,11 @@ import {
   ActiveContract,
   ActiveFishFight,
   ActiveTournamentState,
+  AquariumFishEntry,
+  AquariumThemeId,
   BaitId,
   BoatUpgradeId,
+  BossRecord,
   CatchRecord,
   CharmTierId,
   ChestReward,
@@ -61,7 +73,10 @@ import {
   FishStance,
   FloatingBottle,
   FrenzySpot,
+  GalleyRecipeConfig,
   GameSettings,
+  GearSynergyConfig,
+  GearSynergyId,
   LineTierId,
   LiveGradeRates,
   MarketTrend,
@@ -71,9 +86,12 @@ import {
   ReelTierId,
   RodTierId,
   SaveState,
+  SeaBossConfig,
+  SeaBossId,
   SeaId,
   SonarBlip,
   StarFishCatch,
+  TackleTuningConfig,
   TidePhase,
   TimeOfDay,
   TournamentConfig
@@ -137,6 +155,43 @@ export interface MarketMatch {
   label: string;
 }
 
+export interface FlowStreakInfo {
+  streak: number;
+  tierLabel: string;
+  biteSpeedMult: number;
+  rarityMult: number;
+  xpMult: number;
+}
+
+export interface SeaBossStatus {
+  boss: SeaBossConfig;
+  record: BossRecord | null;
+  conditionsMet: number;
+  totalConditions: number;
+  chancePct: number;
+  guaranteedActive: boolean;
+  hintChecklist: { label: string; met: boolean }[];
+}
+
+export interface ChefRankInfo {
+  level: number;
+  title: string;
+  xp: number;
+  nextXp: number;
+  profitMult: number;
+  perkSummary: string;
+}
+
+export interface RecipeAvailability {
+  recipe: GalleyRecipeConfig;
+  unlocked: boolean;
+  canCook: boolean;
+  availableCount: number;
+  requiredCount: number;
+  estimatedServeCoins: number;
+  matchedStackKeys: string[];
+}
+
 export interface GameEvents {
   onStateChange: () => void;
   onBuffTick?: () => void;
@@ -178,8 +233,14 @@ const CONTRACT_REFRESH_COST = 80;
 const ACTIVE_CONTRACT_SLOTS = 3;
 const ACTIVE_MARKET_TRENDS = 2;
 const TROPHY_WALL_CAPACITY = 12;
+const AQUARIUM_CAPACITY = 12;
 const FRENZY_DURATION_MS = 30_000;
 const FRENZY_HIT_DIST = 0.085;
+const SONAR_PING_BOOST_MS = 22_000;
+const BOSS_BAIT_COINS = 120;
+const BOSS_BAIT_ESSENCE = 12;
+const TACKLE_TUNING_COINS = 120;
+const TACKLE_TUNING_ESSENCE = 10;
 
 const BEHAVIOR_STANCE_WEIGHTS: Record<FishBehavior, Record<FishStance, number>> = {
   agile: { steady: 34, sprint: 36, dive: 0, breach: 16, exhausted: 14 },
@@ -268,6 +329,11 @@ export class GameController {
   private freeContractRefreshUsed = false;
   private tournamentRivalTargets: number[] = [];
   private livewellUnboostedValue = 0;
+  private sonarCooldownUntil = 0;
+  private sonarCooldownDurationMs = 25_000;
+  private sonarPingBoostUntil = 0;
+  private bossGuaranteeSea: SeaId | null = null;
+  private bossGuaranteeCasts = 0;
   public lastCaughtRecord: CatchRecord | null = null;
 
   constructor(initialState: SaveState, canvas: FishingCanvas, events: GameEvents) {
@@ -482,6 +548,14 @@ export class GameController {
       this.resetFrenzySpawnTimer();
       changed = true;
     }
+    if (this.sonarPingBoostUntil > 0 && this.sonarPingBoostUntil <= now) {
+      this.sonarPingBoostUntil = 0;
+      changed = true;
+    }
+    if (this.sonarCooldownUntil > 0 && this.sonarCooldownUntil <= now) {
+      this.sonarCooldownUntil = 0;
+      changed = true;
+    }
     return changed;
   }
 
@@ -522,6 +596,35 @@ export class GameController {
         label: '沸腾鱼潮',
         detail: `${rem}s`,
         accent: '#63d4a8'
+      });
+    }
+    if (this.isSonarPingBoostActive()) {
+      const rem = Math.max(1, Math.ceil((this.sonarPingBoostUntil - now) / 1000));
+      list.push({
+        id: 'sonar_ping',
+        iconKey: 'sonar',
+        label: '声呐强回波',
+        detail: `${rem}s`,
+        accent: '#5ce8c6'
+      });
+    }
+    if (this.bossGuaranteeSea === this.state.currentSea && this.bossGuaranteeCasts > 0) {
+      list.push({
+        id: 'boss_bait',
+        iconKey: 'boss',
+        label: '霸主引诱',
+        detail: `剩 ${this.bossGuaranteeCasts} 竿`,
+        accent: '#e66e7e'
+      });
+    }
+    if (this.state.galley.activeMeal && this.state.galley.activeMeal.remainingCasts > 0) {
+      const meal = this.state.galley.activeMeal;
+      list.push({
+        id: `meal_${meal.recipeId}`,
+        iconKey: 'chef',
+        label: meal.name,
+        detail: `剩 ${meal.remainingCasts} 竿`,
+        accent: '#f0b878'
       });
     }
     if (this.state.activeChum) {
@@ -723,6 +826,7 @@ export class GameController {
     const attractActive =
       Boolean(this.frenzySpot && this.frenzySpot.active) ||
       Boolean(this.state.activeChum) ||
+      this.isSonarPingBoostActive() ||
       lampBoost;
 
     for (let i = 0; i < this.sonarBlips.length; i++) {
@@ -850,7 +954,7 @@ export class GameController {
 
     const power = computeGearPower(this.state);
 
-    const tensionBonus =
+    let tensionBonus =
       rod.tensionBonus +
       reel.tensionBonus +
       line.tensionBonus +
@@ -860,7 +964,7 @@ export class GameController {
       (charmLv - 1) * 0.8 +
       dragControlRank * 4;
 
-    const reelSpeed =
+    let reelSpeed =
       rod.reelSpeedBonus *
       reel.reelSpeedBonus *
       line.reelSpeedBonus *
@@ -875,7 +979,7 @@ export class GameController {
     const nightShinyMult =
       isNight || isDeepSeaZone ? 1 + lampLv * 0.08 : 1;
 
-    const rarityLuck =
+    let rarityLuck =
       rod.rarityLuck *
       reel.rarityLuck *
       line.rarityLuck *
@@ -889,49 +993,49 @@ export class GameController {
       giantBrewLuck *
       calmTonicLuck;
 
-    const furyGain =
+    let furyGain =
       rod.furyGainBonus *
       reel.furyGainBonus *
       line.furyGainBonus *
       charm.furyGainBonus *
       (1 + (reelLv - 1) * 0.05);
 
-    const lureBonus =
+    let lureBonus =
       (rod.lureBonus || 0) +
       (reel.lureBonus || 0) +
       (line.lureBonus || 0) +
       (charm.lureBonus || 0);
-    const deepBonus =
+    let deepBonus =
       (rod.deepBonus || 0) +
       (reel.deepBonus || 0) +
       (line.deepBonus || 0) +
       (charm.deepBonus || 0);
-    const coinBonus =
+    let coinBonus =
       (rod.coinBonus || 0) +
       (reel.coinBonus || 0) +
       (line.coinBonus || 0) +
       (charm.coinBonus || 0) +
       livewellLv * 0.08 +
       harborBrokerRank * 0.06;
-    const starShinyBonus =
+    let starShinyBonus =
       (rod.starShinyBonus || 0) +
       (reel.starShinyBonus || 0) +
       (line.starShinyBonus || 0) +
       (charm.starShinyBonus || 0) +
       starWhispererRank * 0.1;
-    const perfectHookBonus =
+    let perfectHookBonus =
       (rod.perfectHookBonus || 0) +
       (reel.perfectHookBonus || 0) +
       (line.perfectHookBonus || 0) +
       (charm.perfectHookBonus || 0);
-    const counterBonus =
+    let counterBonus =
       (rod.counterBonus || 0) +
       (reel.counterBonus || 0) +
       (line.counterBonus || 0) +
       (charm.counterBonus || 0) +
       counterMasteryRank * 0.12;
 
-    const biteSpeedMult =
+    let biteSpeedMult =
       tide.biteSpeedMult *
       (1 + sonarLv * 0.08) *
       (1 + sonarEyeRank * 0.08) *
@@ -939,9 +1043,139 @@ export class GameController {
       speedPotionMult *
       giantBrewSpeed;
 
-    const weightMult = tide.weightMult * giantBrewWeight;
-    const chestDropMult = (1 + galleyLv * 0.08) * (1 + treasureHunterRank * 0.1);
-    const marketBonus = galleyLv * 0.06 + harborBrokerRank * 0.06;
+    let weightMult = tide.weightMult * giantBrewWeight;
+    let chestDropMult = (1 + galleyLv * 0.08) * (1 + treasureHunterRank * 0.1);
+    let marketBonus = galleyLv * 0.06 + harborBrokerRank * 0.06;
+    let tensionCalm = calmTonicCalm;
+    let castPrecisionWindow = 0.045 + castPrecisionRank * 0.006;
+    let overloadDecayMult = Math.max(0.55, 1 - dragControlRank * 0.06);
+
+    // 1. Flow Streak bonuses
+    const flow = this.getFlowStreakBonus();
+    biteSpeedMult *= flow.biteSpeedMult;
+    rarityLuck *= flow.rarityMult;
+
+    // 2. Active Sonar Ping boost (22s heightened deep-water echoes)
+    if (this.isSonarPingBoostActive()) {
+      biteSpeedMult *= 1.15;
+      rarityLuck *= 1.18;
+      weightMult *= 1.12;
+    }
+
+    // 3. Defeated Sea Sovereign Relic passive effects (allPower already included via computeGearPower)
+    let relicBiteSpeed = 0;
+    let relicRarityBonus = 0;
+    for (const [bossId, rec] of Object.entries(this.state.bossRecords)) {
+      if (!rec || rec.defeatedCount <= 0) continue;
+      const bossCfg = SEA_BOSS_MAP[bossId as SeaBossId];
+      if (!bossCfg) continue;
+      const eff = bossCfg.relicEffect;
+      if (eff.biteSpeed) relicBiteSpeed += eff.biteSpeed;
+      if (eff.tensionBonus) tensionBonus += eff.tensionBonus;
+      if (eff.counterBonus) counterBonus += eff.counterBonus;
+      if (eff.valueBonus) coinBonus += eff.valueBonus;
+      if (eff.rarityBonus) relicRarityBonus += eff.rarityBonus;
+      if (eff.starBonus) starShinyBonus += eff.starBonus;
+    }
+    if (relicBiteSpeed > 0) biteSpeedMult *= 1 + relicBiteSpeed;
+    if (relicRarityBonus > 0) rarityLuck *= 1 + relicRarityBonus;
+
+    // 4. Active Harbor Galley meal buff
+    const activeMeal = this.state.galley.activeMeal;
+    if (activeMeal && activeMeal.remainingCasts > 0) {
+      rarityLuck *= activeMeal.rarityMult;
+      weightMult *= activeMeal.weightMult;
+      biteSpeedMult *= activeMeal.biteSpeedMult;
+      tensionBonus += activeMeal.tensionBonus;
+      counterBonus += activeMeal.counterBonus;
+      if (activeMeal.valueMult > 1) {
+        coinBonus += activeMeal.valueMult - 1;
+      }
+    }
+
+    // 5. Active Gear Synergies
+    const synergies = this.getActiveSynergies();
+    for (const syn of synergies) {
+      switch (syn.id) {
+        case 'iso_precision':
+          perfectHookBonus += 0.18;
+          tensionBonus += 8;
+          biteSpeedMult *= 1.12;
+          break;
+        case 'storm_lure':
+          lureBonus += 0.25;
+          furyGain *= 1.2;
+          counterBonus += 0.15;
+          break;
+        case 'abyss_treasure':
+          deepBonus += 0.28;
+          chestDropMult *= 1.28;
+          counterBonus += 0.18;
+          weightMult *= 1.15;
+          break;
+        case 'star_night':
+          starShinyBonus += 0.32;
+          if (
+            isNight ||
+            this.state.currentSea === 'aurora' ||
+            this.state.activeWeather?.id === 'aurora_surge'
+          ) {
+            rarityLuck *= 1.22;
+          }
+          break;
+        case 'golden_merchant':
+          coinBonus += 0.24;
+          weightMult *= 1.16;
+          marketBonus += 0.12;
+          break;
+        case 'sovereign_hunter':
+          counterBonus += 0.1;
+          break;
+      }
+    }
+
+    // 6. Master Chen's Tackle Tuning
+    switch (this.state.tackleTuning) {
+      case 'wind_cast':
+        biteSpeedMult *= 1.16;
+        castPrecisionWindow += 0.012;
+        break;
+      case 'silk_drag':
+        tensionBonus += 10;
+        tensionCalm = Math.min(0.65, tensionCalm + 0.1);
+        break;
+      case 'quick_strike':
+        perfectHookBonus += 0.14;
+        break;
+      case 'steady_hand':
+        reelSpeed *= 1.12;
+        overloadDecayMult *= 0.82;
+        break;
+      case 'iron_hook':
+        counterBonus += 0.24;
+        break;
+      case 'brass_fortune':
+        coinBonus += 0.18;
+        break;
+      case 'deep_sense':
+        deepBonus += 0.24;
+        chestDropMult *= 1.24;
+        break;
+      case 'giant_lure':
+        weightMult *= 1.22;
+        break;
+      case 'star_resonance':
+        starShinyBonus += 0.36;
+        rarityLuck *= 1.16;
+        break;
+      case 'boss_breaker':
+        counterBonus += 0.1;
+        break;
+      default:
+        break;
+    }
+
+    overloadDecayMult = Math.max(0.35, overloadDecayMult * (1 - tensionCalm));
 
     return {
       power,
@@ -958,10 +1192,10 @@ export class GameController {
       biteSpeedMult,
       weightMult,
       chestDropMult,
-      tensionCalm: calmTonicCalm,
-      castPrecisionWindow: 0.045 + castPrecisionRank * 0.006,
+      tensionCalm,
+      castPrecisionWindow,
       castPrecisionLuck: 1.25 + castPrecisionRank * 0.08,
-      overloadDecayMult: Math.max(0.55, 1 - dragControlRank * 0.06) * (1 - calmTonicCalm),
+      overloadDecayMult,
       marketBonus,
       nightRarityMult,
       nightShinyMult,
@@ -970,6 +1204,739 @@ export class GameController {
       potionDurationBonusSec: galleyLv * 20,
       potionDurationMult: 1 + longVoyageRank * 0.12
     };
+  }
+
+  // ===== V2.0 Core Systems: Flow Streak, Sonar Ping, Sea Sovereigns, Galley, Aquarium, Synergies, Tuning & Titles =====
+
+  public getFlowStreakBonus(): FlowStreakInfo {
+    const streak = Math.max(0, Math.floor(this.state.flowStreak || 0));
+    if (streak >= 10) {
+      return { streak, tierLabel: '人竿合一', biteSpeedMult: 1.22, rarityMult: 1.25, xpMult: 1.5 };
+    }
+    if (streak >= 6) {
+      return { streak, tierLabel: '手感火热', biteSpeedMult: 1.15, rarityMult: 1.16, xpMult: 1.3 };
+    }
+    if (streak >= 3) {
+      return { streak, tierLabel: '顺手', biteSpeedMult: 1.08, rarityMult: 1.08, xpMult: 1.15 };
+    }
+    return { streak, tierLabel: '', biteSpeedMult: 1, rarityMult: 1, xpMult: 1 };
+  }
+
+  private isSonarPingBoostActive(): boolean {
+    return this.sonarPingBoostUntil > Date.now();
+  }
+
+  public getSonarCooldownSec(): number {
+    return Math.max(0, Math.ceil((this.sonarCooldownUntil - Date.now()) / 1000));
+  }
+
+  public getSonarCooldownRatio(): number {
+    const remMs = Math.max(0, this.sonarCooldownUntil - Date.now());
+    if (remMs <= 0 || this.sonarCooldownDurationMs <= 0) return 0;
+    return clamp(remMs / this.sonarCooldownDurationMs, 0, 1);
+  }
+
+  public triggerSonarPing(): boolean {
+    const sonarLevel = this.state.boatUpgrades.sonar_finder || 0;
+    if (sonarLevel < 1) {
+      this.events.onToast('需先在海港船坞加装「声呐鱼探仪」方可执行主动扫描。', 'info');
+      return false;
+    }
+    const cdRem = this.getSonarCooldownSec();
+    if (cdRem > 0) {
+      this.events.onToast(`声呐正在蓄能，还需 ${cdRem} 秒可再次扫描。`, 'info');
+      return false;
+    }
+
+    const preBossStatus = this.getSeaBossStatus(this.state.currentSea);
+    const hasBossEcho = preBossStatus.chancePct >= 10 || this.bossGuaranteeCasts > 0;
+
+    const cooldownSec = Math.max(15, 27 - sonarLevel * 2);
+    this.sonarCooldownDurationMs = cooldownSec * 1000;
+    this.sonarCooldownUntil = Date.now() + this.sonarCooldownDurationMs;
+    this.sonarPingBoostUntil = Date.now() + SONAR_PING_BOOST_MS;
+    this.state.stats.sonarPings = (this.state.stats.sonarPings || 0) + 1;
+
+    this.canvas.triggerSonarPing(hasBossEcho);
+    soundEngine.playSonarPing();
+
+    // Refresh sonar blips with heightened deep-water echo visibility
+    this.initSonarBlips();
+    for (let i = 0; i < this.sonarBlips.length; i++) {
+      if (i === 0) {
+        this.sonarBlips[i].strength = 'rare';
+      } else if (i <= 2 && this.sonarBlips[i].strength !== 'rare') {
+        this.sonarBlips[i].strength = 'large';
+      }
+      this.sonarBaseStrengths[i] = this.sonarBlips[i].strength;
+    }
+
+    this.showBanner(
+      hasBossEcho ? '声呐强回波 · 锁定深水霸主踪迹' : '声呐扫描完成 · 鱼群分布已标定',
+      hasBossEcho ? '#f0ce78' : '#5ce8c6'
+    );
+    this.events.onToast(
+      '声呐扫描完成：发现深水强回波，下几竿巨物与霸主遇口显著提高。',
+      hasBossEcho ? 'epic' : 'gold'
+    );
+    this.saveAndNotify();
+    return true;
+  }
+
+  public tryClickSonar(clientX: number, clientY: number): boolean {
+    if (
+      this.canvas.hitTestSonar(
+        clientX,
+        clientY,
+        this.state.boatUpgrades.sonar_finder || 0,
+        this.state.settings.showSonar
+      )
+    ) {
+      this.triggerSonarPing();
+      return true;
+    }
+    return false;
+  }
+
+  public getSeaBossStatus(seaId: SeaId = this.state.currentSea): SeaBossStatus {
+    const boss = SEA_BOSS_BY_SEA[seaId];
+    const record = this.state.bossRecords[boss.id] ?? null;
+
+    const timeMet = boss.preferredTimes.includes(this.state.timeOfDay);
+    const timeLabel =
+      boss.preferredTimes.length >= 4
+        ? '时段：全天候'
+        : `时段：${boss.preferredTimes.map((t) => TIME_OF_DAY_META[t].shortLabel).join(' / ')}`;
+
+    const styleMet = !boss.preferredStyle || this.state.currentStyle === boss.preferredStyle;
+    const styleLabel = `钓法：${
+      boss.preferredStyle ? FISHING_STYLE_META[boss.preferredStyle].name : '任意钓法'
+    }`;
+
+    const chumMatched = Boolean(
+      boss.preferredChum && this.state.activeChum?.id === boss.preferredChum
+    );
+    const sonarActive = this.isSonarPingBoostActive();
+    const mealBossMult = this.state.galley.activeMeal?.bossChanceMult ?? 1;
+    const streakBoost = (this.state.flowStreak || 0) >= 3;
+    const attractMet =
+      !boss.preferredChum || chumMatched || sonarActive || mealBossMult > 1 || streakBoost;
+    const attractLabel = boss.preferredChum
+      ? `引诱：${CHUM_MAP[boss.preferredChum].name} / 声呐 / 厨坊加成 / 连钓`
+      : '引诱：声呐 / 厨坊加成 / 连钓';
+
+    const hintChecklist = [
+      { label: timeLabel, met: timeMet },
+      { label: styleLabel, met: styleMet },
+      { label: attractLabel, met: attractMet }
+    ];
+    const conditionsMet = hintChecklist.filter((item) => item.met).length;
+    const guaranteedActive = this.bossGuaranteeSea === seaId && this.bossGuaranteeCasts > 0;
+
+    let chancePct: number;
+    if (guaranteedActive) {
+      chancePct = 85;
+    } else {
+      const sonarBonus = sonarActive ? 8 : 0;
+      const synergyMult = this.hasActiveSynergy('sovereign_hunter') ? 1.35 : 1;
+      const tuningMult = this.state.tackleTuning === 'boss_breaker' ? 1.55 : 1;
+      const raw = (3 + conditionsMet * 5 + sonarBonus) * mealBossMult * synergyMult * tuningMult;
+      chancePct = Math.min(65, Number(raw.toFixed(1)));
+    }
+
+    return {
+      boss,
+      record,
+      conditionsMet,
+      totalConditions: hintChecklist.length,
+      chancePct,
+      guaranteedActive,
+      hintChecklist
+    };
+  }
+
+  public deployBossBait(seaId: SeaId): boolean {
+    if (this.phase === 'fighting') {
+      this.events.onToast('正在搏鱼中，请先起鱼再投放霸主引诱信号。', 'info');
+      return false;
+    }
+    if (!this.state.unlockedSeas.includes(seaId)) {
+      this.events.onToast(`需先解锁「${SEA_MAP[seaId].name}」，才能投放该海域的霸主引诱信号。`, 'danger');
+      return false;
+    }
+    if (this.state.coins < BOSS_BAIT_COINS || (this.state.essence || 0) < BOSS_BAIT_ESSENCE) {
+      this.events.onToast(
+        `资源不足（投放霸主引诱信号需 ${BOSS_BAIT_COINS} 渔币与 ${BOSS_BAIT_ESSENCE} 海钓精粹）。`,
+        'danger'
+      );
+      return false;
+    }
+
+    this.state.coins -= BOSS_BAIT_COINS;
+    this.state.essence -= BOSS_BAIT_ESSENCE;
+
+    const seaChanged = this.state.currentSea !== seaId;
+    this.state.currentSea = seaId;
+    this.resetToIdle();
+    if (seaChanged) {
+      this.frenzySpot = null;
+      this.floatingBottle = null;
+      this.initSonarBlips();
+      soundEngine.setSeaAmbience(seaId, this.state.timeOfDay);
+    }
+    this.rollTargetRing();
+
+    this.bossGuaranteeSea = seaId;
+    this.bossGuaranteeCasts = 2;
+
+    const boss = SEA_BOSS_BY_SEA[seaId];
+    soundEngine.playBossHorn();
+    const notice = `已投放霸主引诱信号，下一竿准备迎战「${boss.name}」！`;
+    this.showBanner(notice, '#e66e7e');
+    this.events.onToast(notice, 'epic');
+    this.saveAndNotify();
+    return true;
+  }
+
+  public getChefRankInfo(): ChefRankInfo {
+    const xp = Math.max(0, Math.floor(this.state.galley.chefXp || 0));
+    let current = CHEF_RANKS[0];
+    for (const rank of CHEF_RANKS) {
+      if (xp >= rank.xpRequired || this.state.galley.chefLevel >= rank.level) {
+        current = rank;
+      }
+    }
+    const next = CHEF_RANKS.find((r) => r.level === current.level + 1);
+    return {
+      level: current.level,
+      title: current.title,
+      xp,
+      nextXp: next ? next.xpRequired : current.xpRequired,
+      profitMult: current.dinerProfitMult,
+      perkSummary: current.perkSummary
+    };
+  }
+
+  private getSortedMatchingLivewellStacks(recipe: GalleyRecipeConfig) {
+    const stacks = Object.values(this.state.livewell.stacks).filter((st) => {
+      if (st.count <= 0) return false;
+      if (recipe.requiredFishIds.length > 0) {
+        return recipe.requiredFishIds.includes(st.fishId);
+      }
+      const targetSea = recipe.requiredAnyFromSea ?? recipe.seaId;
+      return FISH_MAP[st.fishId]?.seaId === targetSea;
+    });
+
+    // Sort lowest grade first (N -> R -> SR -> SSR -> UR), then lowest unit price first
+    stacks.sort((a, b) => {
+      const gradeDiff = GRADE_ORDER.indexOf(a.grade) - GRADE_ORDER.indexOf(b.grade);
+      if (gradeDiff !== 0) return gradeDiff;
+      return a.unitPrice - b.unitPrice;
+    });
+    return stacks;
+  }
+
+  public getRecipeAvailability(recipeId: string): RecipeAvailability {
+    const recipe = GALLEY_RECIPE_MAP[recipeId] ?? GALLEY_RECIPES[0];
+    const chefInfo = this.getChefRankInfo();
+    const unlocked = chefInfo.level >= recipe.minChefLevel;
+    const matching = this.getSortedMatchingLivewellStacks(recipe);
+
+    const availableCount = matching.reduce((sum, st) => sum + st.count, 0);
+    const matchedStackKeys = matching.map((st) => st.key);
+
+    let remaining = recipe.requiredCount;
+    let consumedBaseValue = 0;
+    for (const st of matching) {
+      if (remaining <= 0) break;
+      const take = Math.min(st.count, remaining);
+      consumedBaseValue += st.unitPrice * take;
+      remaining -= take;
+    }
+
+    if (remaining > 0) {
+      let fallbackUnit = 40;
+      if (recipe.requiredFishIds.length > 0) {
+        const sp = FISH_MAP[recipe.requiredFishIds[0]];
+        if (sp) fallbackUnit = sp.basePrice;
+      } else {
+        const targetSea = recipe.requiredAnyFromSea ?? recipe.seaId;
+        const seaFish = FISH_SPECIES.filter((f) => f.seaId === targetSea);
+        if (seaFish.length > 0) {
+          fallbackUnit = Math.round(
+            seaFish.reduce((sum, f) => sum + f.basePrice, 0) / seaFish.length
+          );
+        }
+      }
+      consumedBaseValue += fallbackUnit * remaining;
+    }
+
+    const tuningMult = this.state.tackleTuning === 'brass_fortune' ? 1.18 : 1;
+    const estimatedServeCoins = Math.round(
+      (consumedBaseValue * recipe.servePriceMult * chefInfo.profitMult + recipe.baseServeBonus) *
+        tuningMult
+    );
+
+    return {
+      recipe,
+      unlocked,
+      canCook: unlocked && availableCount >= recipe.requiredCount,
+      availableCount,
+      requiredCount: recipe.requiredCount,
+      estimatedServeCoins,
+      matchedStackKeys
+    };
+  }
+
+  private consumeFishForRecipe(
+    recipe: GalleyRecipeConfig
+  ): { ok: boolean; consumedBaseValue: number } {
+    const matching = this.getSortedMatchingLivewellStacks(recipe);
+    const availableCount = matching.reduce((sum, st) => sum + st.count, 0);
+    if (availableCount < recipe.requiredCount) {
+      return { ok: false, consumedBaseValue: 0 };
+    }
+
+    let remaining = recipe.requiredCount;
+    let consumedBaseValue = 0;
+    const lw = this.state.livewell;
+
+    for (const st of matching) {
+      if (remaining <= 0) break;
+      const take = Math.min(st.count, remaining);
+      let removedValue = 0;
+      if (take >= st.count) {
+        removedValue = st.totalValue;
+        delete lw.stacks[st.key];
+      } else {
+        removedValue = Math.min(st.totalValue, st.unitPrice * take);
+        st.count -= take;
+        st.recentAdded = Math.min(st.recentAdded, st.count);
+        st.totalValue = Math.max(0, st.totalValue - removedValue);
+        st.unitPrice = Math.max(1, Math.round(st.totalValue / st.count));
+        st.shinyCount = Math.min(st.shinyCount, st.count);
+      }
+
+      consumedBaseValue += removedValue;
+      lw.totalCaught = Math.max(0, lw.totalCaught - take);
+      lw.totalValue = Math.max(0, lw.totalValue - removedValue);
+      this.livewellUnboostedValue = Math.max(0, this.livewellUnboostedValue - removedValue);
+      remaining -= take;
+    }
+
+    return { ok: true, consumedBaseValue };
+  }
+
+  private addChefXp(amount: number): void {
+    const gained = Math.max(0, Math.round(amount));
+    if (gained <= 0) return;
+    this.state.galley.chefXp = Math.max(0, Math.floor(this.state.galley.chefXp || 0)) + gained;
+
+    let targetLevel = this.state.galley.chefLevel || 1;
+    for (const rank of CHEF_RANKS) {
+      if (this.state.galley.chefXp >= rank.xpRequired && rank.level > targetLevel) {
+        targetLevel = rank.level;
+      }
+    }
+
+    if (targetLevel > this.state.galley.chefLevel) {
+      this.state.galley.chefLevel = targetLevel;
+      const cfg = CHEF_RANKS.find((r) => r.level === targetLevel);
+      soundEngine.playRankUp();
+      this.showBanner(`厨艺晋升 Lv.${targetLevel} · ${cfg?.title ?? ''}`, '#f0ce78');
+      this.events.onToast(
+        `海港厨房厨艺晋升至 Lv.${targetLevel}「${cfg?.title ?? ''}」！${cfg?.perkSummary ?? ''}`,
+        'epic'
+      );
+    }
+  }
+
+  public cookAndServeDish(recipeId: string): boolean {
+    const recipe = GALLEY_RECIPE_MAP[recipeId];
+    if (!recipe) return false;
+    const avail = this.getRecipeAvailability(recipeId);
+    if (!avail.unlocked) {
+      this.events.onToast(
+        `厨艺等级不足（烹制「${recipe.name}」需厨艺 Lv.${recipe.minChefLevel}）。`,
+        'info'
+      );
+      return false;
+    }
+    if (!avail.canCook) {
+      this.events.onToast(
+        `活水渔护食材不足（需要 ${recipe.requiredCount} 尾，当前 ${avail.availableCount} 尾）。`,
+        'danger'
+      );
+      return false;
+    }
+
+    const consumed = this.consumeFishForRecipe(recipe);
+    if (!consumed.ok) return false;
+
+    const chefInfo = this.getChefRankInfo();
+    const tuningMult = this.state.tackleTuning === 'brass_fortune' ? 1.18 : 1;
+    const serveCoins = Math.round(
+      (consumed.consumedBaseValue * recipe.servePriceMult * chefInfo.profitMult +
+        recipe.baseServeBonus) *
+        tuningMult
+    );
+
+    this.state.coins += serveCoins;
+    this.state.totalCoinsEarned += serveCoins;
+    this.state.galley.dishesServed += 1;
+    this.state.galley.totalDinerCoins += serveCoins;
+    this.state.stats.dishesCooked = (this.state.stats.dishesCooked || 0) + 1;
+
+    this.addChefXp(recipe.chefXp);
+    this.addAnglerXp(20);
+    this.awardEssence(3);
+
+    soundEngine.playCookSizzle();
+    this.showBanner(`出菜「${recipe.name}」+${serveCoins.toLocaleString()} 渔币`, '#f0ce78');
+    this.events.onToast(
+      `堂食出菜「${recipe.name}」广受好评：入账 +${serveCoins.toLocaleString()} 渔币、+20 经验、+3 海钓精粹。`,
+      'gold'
+    );
+    this.checkAchievements();
+    this.saveAndNotify();
+    return true;
+  }
+
+  public cookAndEatMeal(recipeId: string): boolean {
+    const recipe = GALLEY_RECIPE_MAP[recipeId];
+    if (!recipe) return false;
+    const avail = this.getRecipeAvailability(recipeId);
+    if (!avail.unlocked) {
+      this.events.onToast(
+        `厨艺等级不足（烹制「${recipe.name}」需厨艺 Lv.${recipe.minChefLevel}）。`,
+        'info'
+      );
+      return false;
+    }
+    if (!avail.canCook) {
+      this.events.onToast(
+        `活水渔护食材不足（需要 ${recipe.requiredCount} 尾，当前 ${avail.availableCount} 尾）。`,
+        'danger'
+      );
+      return false;
+    }
+
+    const consumed = this.consumeFishForRecipe(recipe);
+    if (!consumed.ok) return false;
+
+    const mb = recipe.mealBuff;
+    this.state.galley.activeMeal = {
+      recipeId: recipe.id,
+      name: recipe.name,
+      remainingCasts: mb.casts,
+      summary: mb.summary,
+      rarityMult: mb.rarityMult ?? 1,
+      weightMult: mb.weightMult ?? 1,
+      biteSpeedMult: mb.biteSpeedMult ?? 1,
+      tensionBonus: mb.tensionBonus ?? 0,
+      counterBonus: mb.counterBonus ?? 0,
+      valueMult: mb.valueMult ?? 1,
+      bossChanceMult: mb.bossChanceMult ?? 1
+    };
+
+    this.state.stats.dishesCooked = (this.state.stats.dishesCooked || 0) + 1;
+    this.addChefXp(recipe.chefXp);
+    this.awardEssence(3);
+
+    soundEngine.playCookSizzle();
+    this.showBanner(`船舱开饭 · ${recipe.name}`, '#f0b878');
+    this.events.onToast(
+      `已享用「${recipe.name}」，接下来 ${mb.casts} 竿生效：${mb.summary}`,
+      'gold'
+    );
+    this.checkAchievements();
+    this.saveAndNotify();
+    return true;
+  }
+
+  public addCatchToAquarium(record: CatchRecord): boolean {
+    if (this.state.aquarium.tankFish.some((f) => f.uid === record.uid)) {
+      this.events.onToast('这尾渔获已经放养在水族馆展缸中了。', 'info');
+      return true;
+    }
+    if (this.state.aquarium.tankFish.length >= AQUARIUM_CAPACITY) {
+      this.events.onToast(
+        `水族馆展缸已满（最多 ${AQUARIUM_CAPACITY} 尾），请先移出旧展鱼再放养。`,
+        'danger'
+      );
+      return false;
+    }
+
+    if (this.state.aquarium.tankFish.length === 0) {
+      this.state.aquarium.lastCollectedAt = Date.now();
+    }
+
+    const entry: AquariumFishEntry = {
+      uid: record.uid,
+      fishId: record.fishId,
+      grade: record.grade,
+      weightKg: record.weightKg,
+      lengthCm: record.lengthCm,
+      crown: record.crown,
+      isShiny: record.isShiny,
+      seaId: record.seaId,
+      starSerial: record.starFish?.serial,
+      addedAt: Date.now()
+    };
+    this.state.aquarium.tankFish.push(entry);
+    record.inAquarium = true;
+
+    if (
+      record.starFish &&
+      !this.state.starVault.some((sf) => sf.serial === record.starFish!.serial)
+    ) {
+      this.state.starVault.unshift(record.starFish);
+      this.state.starVault.sort((a, b) => b.score - a.score || b.caughtAt - a.caughtAt);
+      if (this.state.starVault.length > 60) {
+        this.state.starVault = this.state.starVault.slice(0, 60);
+      }
+    }
+
+    if (!record.sold && !record.inLivewell) {
+      const curatorBonus = Math.round(record.valueCoins * 0.4);
+      record.sold = true;
+      this.state.coins += curatorBonus;
+      this.state.totalCoinsEarned += curatorBonus;
+      this.events.onToast(
+        `已放养入海港水族馆，获赠馆长养护津贴 +${curatorBonus.toLocaleString()} 渔币。`,
+        'gold'
+      );
+    } else {
+      this.events.onToast('已放养入海港水族馆，将持续产出游览门票收益。', 'epic');
+    }
+
+    soundEngine.playFeedSplash();
+    this.checkAchievements();
+    this.saveAndNotify();
+    return true;
+  }
+
+  public removeFishFromAquarium(uid: string): void {
+    this.state.aquarium.tankFish = this.state.aquarium.tankFish.filter((f) => f.uid !== uid);
+    if (this.state.aquarium.tankFish.length === 0) {
+      this.state.aquarium.lastCollectedAt = Date.now();
+    }
+    soundEngine.playClick();
+    this.saveAndNotify();
+  }
+
+  public setAquariumTheme(theme: AquariumThemeId): void {
+    if (!(theme in AQUARIUM_THEME_MAP)) return;
+    this.state.aquarium.theme = theme;
+    soundEngine.playClick();
+    this.events.onToast(`水族馆展缸造景已切换为「${AQUARIUM_THEME_MAP[theme].name}」。`, 'info');
+    this.saveAndNotify();
+  }
+
+  public getAquariumHourlyRevenue(): number {
+    let total = 0;
+    for (const f of this.state.aquarium.tankFish) {
+      const species = FISH_MAP[f.fishId];
+      if (!species) continue;
+      const gradeMult = FISH_GRADES[f.grade]?.priceMult ?? 1;
+      const shinyMult = f.isShiny ? 1.85 : 1;
+      const starMult = f.starSerial ? 2.2 : 1;
+      const crownMult =
+        f.crown === 'SSS' ? 1.45 : f.crown === 'S+' ? 1.25 : f.crown === 'S' ? 1.15 : 1;
+      const yieldPerHr = Math.max(
+        15,
+        Math.round(species.basePrice * 0.25 * gradeMult * shinyMult * starMult * crownMult)
+      );
+      total += yieldPerHr;
+    }
+    return total;
+  }
+
+  public getPendingAquariumRevenue(): number {
+    const hourly = this.getAquariumHourlyRevenue();
+    if (hourly <= 0) return 0;
+    const now = Date.now();
+    const elapsedMs = Math.max(0, now - (this.state.aquarium.lastCollectedAt || now));
+    const elapsedHours = Math.min(24, elapsedMs / 3_600_000);
+    const pending = Math.floor(elapsedHours * hourly);
+    if (pending <= 0 && elapsedMs >= 60_000) {
+      return 1;
+    }
+    return pending;
+  }
+
+  public collectAquariumRevenue(): number {
+    const pending = this.getPendingAquariumRevenue();
+    if (pending <= 0) {
+      this.events.onToast('水族馆暂无可领取门票收益，待展鱼招揽访客后再来查收。', 'info');
+      return 0;
+    }
+    this.state.coins += pending;
+    this.state.totalCoinsEarned += pending;
+    this.state.aquarium.lastCollectedAt = Date.now();
+    this.state.aquarium.totalRevenueEarned =
+      (this.state.aquarium.totalRevenueEarned || 0) + pending;
+
+    soundEngine.playCoinChime();
+    this.showBanner(`水族馆门票 +${pending.toLocaleString()} 渔币`, '#f0ce78');
+    this.events.onToast(`已领取水族馆门票收益 +${pending.toLocaleString()} 渔币。`, 'gold');
+    this.checkAchievements();
+    this.saveAndNotify();
+    return pending;
+  }
+
+  public getActiveSynergies(): GearSynergyConfig[] {
+    const active: GearSynergyConfig[] = [];
+    const { equippedRod, equippedReel, equippedLine, equippedCharm } = this.state.gear;
+    const style = this.state.currentStyle;
+    const boat = this.state.boatUpgrades;
+
+    if (
+      style === 'float' &&
+      (equippedRod === 'bamboo' ||
+        equippedRod === 'reed_iso' ||
+        equippedReel === 'fine_reel' ||
+        equippedCharm === 'reed_float' ||
+        equippedCharm === 'feather_float')
+    ) {
+      active.push(GEAR_SYNERGY_MAP.iso_precision);
+    }
+
+    if (
+      style === 'lure' &&
+      (equippedRod === 'carbon' ||
+        equippedRod === 'wreck_troll' ||
+        equippedReel === 'alloy_reel' ||
+        equippedReel === 'turbo_reel')
+    ) {
+      active.push(GEAR_SYNERGY_MAP.storm_lure);
+    }
+
+    if (
+      style === 'bottom' &&
+      (equippedRod === 'magma' ||
+        equippedRod === 'astral' ||
+        equippedRod === 'celestial_rod' ||
+        equippedLine === 'steel_trace' ||
+        equippedLine === 'kevlar' ||
+        equippedCharm === 'lume_float')
+    ) {
+      active.push(GEAR_SYNERGY_MAP.abyss_treasure);
+    }
+
+    if (
+      (this.state.timeOfDay === 'night' || (boat.deck_lamp || 0) >= 1) &&
+      (equippedLine === 'starthread' ||
+        equippedLine === 'celestial_line' ||
+        equippedCharm === 'star_pendant' ||
+        equippedCharm === 'abyss_heart' ||
+        equippedRod === 'astral' ||
+        equippedRod === 'celestial_rod')
+    ) {
+      active.push(GEAR_SYNERGY_MAP.star_night);
+    }
+
+    if (
+      equippedRod === 'gilded' ||
+      equippedCharm === 'lucky_bell' ||
+      ((boat.livewell_tank || 0) >= 1 && (boat.galley_ice || 0) >= 1)
+    ) {
+      active.push(GEAR_SYNERGY_MAP.golden_merchant);
+    }
+
+    const hasDefeatedBoss = Object.values(this.state.bossRecords).some(
+      (rec) => Boolean(rec && rec.defeatedCount > 0)
+    );
+    if (
+      hasDefeatedBoss ||
+      equippedCharm === 'brass_compass' ||
+      this.state.tackleTuning === 'boss_breaker'
+    ) {
+      active.push(GEAR_SYNERGY_MAP.sovereign_hunter);
+    }
+
+    return active;
+  }
+
+  private hasActiveSynergy(id: GearSynergyId): boolean {
+    return this.getActiveSynergies().some((syn) => syn.id === id);
+  }
+
+  public getTackleTuningCost(): { coins: number; essence: number } {
+    return { coins: TACKLE_TUNING_COINS, essence: TACKLE_TUNING_ESSENCE };
+  }
+
+  public rollTackleTuning(): TackleTuningConfig | null {
+    const cost = this.getTackleTuningCost();
+    if (this.state.coins < cost.coins || (this.state.essence || 0) < cost.essence) {
+      this.events.onToast(
+        `调校资源不足（需 ${cost.coins} 渔币与 ${cost.essence} 海钓精粹）。`,
+        'danger'
+      );
+      return null;
+    }
+
+    this.state.coins -= cost.coins;
+    this.state.essence -= cost.essence;
+
+    const pool = TACKLE_TUNINGS.filter((t) => t.id !== this.state.tackleTuning);
+    const candidates = pool.length > 0 ? pool : TACKLE_TUNINGS;
+    const weighted = candidates.map((item) => ({
+      item,
+      w: item.rarity === 'legendary' ? 0.7 : item.rarity === 'epic' ? 1.0 : 1.2
+    }));
+    const totalW = weighted.reduce((sum, entry) => sum + entry.w, 0);
+    let roll = Math.random() * totalW;
+    let picked = weighted[0].item;
+    for (const entry of weighted) {
+      roll -= entry.w;
+      if (roll <= 0) {
+        picked = entry.item;
+        break;
+      }
+    }
+
+    this.state.tackleTuning = picked.id;
+    soundEngine.playChestOpen();
+    this.showBanner(`陈师傅调校：${picked.name}`, picked.accent);
+    this.events.onToast(
+      `渔具调校完成「${picked.name}」：${picked.effectDesc}`,
+      picked.rarity === 'legendary' ? 'epic' : 'gold'
+    );
+    this.saveAndNotify();
+    return picked;
+  }
+
+  private awardEssence(amount: number): number {
+    const gained = Math.max(0, Math.floor(amount));
+    if (gained > 0) {
+      this.state.essence = Math.max(0, Math.floor(this.state.essence || 0)) + gained;
+    }
+    return gained;
+  }
+
+  public equipTitle(achievementId: string | null): void {
+    if (achievementId === null) {
+      this.state.equippedTitleId = null;
+      soundEngine.playClick();
+      this.events.onToast('已卸下当前佩戴称号。', 'info');
+      this.saveAndNotify();
+      return;
+    }
+    const ach = ACHIEVEMENT_MAP[achievementId];
+    if (!ach || !this.state.unlockedAchievements.includes(achievementId)) {
+      this.events.onToast('尚未达成该成就，无法佩戴此称号。', 'info');
+      return;
+    }
+    this.state.equippedTitleId = achievementId;
+    soundEngine.playClick();
+    this.events.onToast(`已佩戴成就称号「${ach.badgeTitle}」。`, 'gold');
+    this.saveAndNotify();
+  }
+
+  public getEquippedTitleLabel(): string | null {
+    if (!this.state.equippedTitleId) return null;
+    return ACHIEVEMENT_MAP[this.state.equippedTitleId]?.badgeTitle ?? null;
   }
 
   /**
@@ -1365,8 +2332,9 @@ export class GameController {
     this.state.coins += c.rewardCoins;
     this.state.totalCoinsEarned += c.rewardCoins;
     this.state.stats.contractsCompleted += 1;
+    this.awardEssence(6);
 
-    const rewardParts: string[] = [`+${c.rewardCoins.toLocaleString()} 渔币`];
+    const rewardParts: string[] = [`+${c.rewardCoins.toLocaleString()} 渔币`, '+6 海钓精粹'];
     if (c.rewardXp > 0) {
       rewardParts.push(`+${c.rewardXp} 经验`);
     }
@@ -2071,7 +3039,20 @@ export class GameController {
     f.counterSuccessCount += 1;
     this.state.stats.perfectCounters += 1;
 
-    const cutRatio = Math.min(0.55, 0.18 * (1 + stats.counterBonus));
+    let extraCounterBonus = 0;
+    const isBossOrLegendary =
+      Boolean(f.bossId) ||
+      f.grade === 'SSR' ||
+      f.grade === 'UR' ||
+      RARITY_ORDER.indexOf(f.rarity) >= 4;
+    if (isBossOrLegendary && this.hasActiveSynergy('sovereign_hunter')) {
+      extraCounterBonus += 0.15;
+    }
+    if (f.bossId && this.state.tackleTuning === 'boss_breaker') {
+      extraCounterBonus += 0.2;
+    }
+
+    const cutRatio = Math.min(0.6, 0.18 * (1 + stats.counterBonus + extraCounterBonus));
     const dmg = f.maxStamina * cutRatio;
     f.stamina = Math.max(0, f.stamina - dmg);
     f.fury = Math.min(100, f.fury + 26 + counterRank * 3);
@@ -2084,7 +3065,12 @@ export class GameController {
 
     this.canvas.spawnCounterImpact(f.fishX, f.fishY);
     soundEngine.playCounterSuccess();
-    this.showBanner('压竿反制命中！', '#f5d273');
+    if (f.bossId) {
+      f.staggerTimer = 3.2;
+      this.showBanner('霸主破防虚弱！趁势猛收线！', '#f5d273');
+    } else {
+      this.showBanner('压竿反制命中！', '#f5d273');
+    }
 
     this.updateCounterContracts();
     this.checkAchievements();
@@ -2092,6 +3078,8 @@ export class GameController {
 
     if (f.stamina <= 0) {
       this.completeCatch();
+    } else {
+      this.checkBossPhaseShift(f);
     }
     return true;
   }
@@ -2105,7 +3093,14 @@ export class GameController {
     const f = this.fight;
     f.fury = 0;
     f.furyBurstTimer = 1.05;
-    const burstDmg = f.maxStamina * 0.34;
+    let burstRatio = 0.34;
+    if (this.hasActiveSynergy('sovereign_hunter')) {
+      burstRatio *= 1.18;
+    }
+    if (f.bossId && this.state.tackleTuning === 'boss_breaker') {
+      burstRatio *= 1.3;
+    }
+    const burstDmg = f.maxStamina * Math.min(0.62, burstRatio);
     f.stamina = Math.max(0, f.stamina - burstDmg);
     f.tension = (f.sweetMin + f.sweetMax) * 0.5;
     f.breakProgress = Math.max(0, f.breakProgress - 35);
@@ -2121,6 +3116,8 @@ export class GameController {
 
     if (f.stamina <= 0) {
       this.completeCatch();
+    } else {
+      this.checkBossPhaseShift(f);
     }
   }
 
@@ -2260,7 +3257,8 @@ export class GameController {
   }
 
   private attemptHookSet(manual: boolean): void {
-    const perfectHook = manual && this.biteTimer > this.biteWindow * 0.42;
+    const hookThreshold = this.state.tackleTuning === 'quick_strike' ? 0.28 : 0.42;
+    const perfectHook = manual && this.biteTimer > this.biteWindow * hookThreshold;
     if (perfectHook) {
       this.state.stats.perfectHooks += 1;
     }
@@ -2285,11 +3283,22 @@ export class GameController {
     }
 
     this.canvas.triggerRodWhip();
-    this.canvas.triggerShake(8, 0.28);
-    this.canvas.spawnSplash(fight.fishX, fight.fishY, 28, FISH_GRADES[fight.grade].color, 1.35);
+    this.canvas.triggerShake(fight.bossId ? 11 : 8, fight.bossId ? 0.4 : 0.28);
+    this.canvas.spawnSplash(
+      fight.fishX,
+      fight.fishY,
+      fight.bossId ? 38 : 28,
+      fight.bossId ? '#e66e7e' : FISH_GRADES[fight.grade].color,
+      fight.bossId ? 1.65 : 1.35
+    );
     soundEngine.playFishOn(perfectHook);
 
-    if (fight.starFish) {
+    if (fight.bossId) {
+      const boss = SEA_BOSS_MAP[fight.bossId];
+      soundEngine.playBossHorn();
+      this.showBanner(`【${boss.epithet}】${boss.name} 现身！`, '#e66e7e');
+      this.events.onToast(boss.phase1Callout, 'epic');
+    } else if (fight.starFish) {
       this.showBanner(`奇珍编号星鱼上钩 ${fight.starFish.serial}`, '#e66e7e');
     } else if (perfectHook && this.state.currentStyle === 'float') {
       const pct = Math.round((0.25 + this.getGearStats().perfectHookBonus) * 100);
@@ -2308,7 +3317,11 @@ export class GameController {
     if (
       this.state.autoFishing &&
       this.state.autoPauseOnEpic &&
-      (rIdx >= 3 || fight.grade === 'SSR' || fight.grade === 'UR' || Boolean(fight.starFish))
+      (Boolean(fight.bossId) ||
+        rIdx >= 3 ||
+        fight.grade === 'SSR' ||
+        fight.grade === 'UR' ||
+        Boolean(fight.starFish))
     ) {
       this.autoAlertedCurrentFish = true;
       this.events.onAutoEpicAlert(fight);
@@ -2394,7 +3407,25 @@ export class GameController {
     const pitySsr = this.state.pity.ssr + 1 >= PITY_MAX.ssr || this.state.pityGauge >= 100;
     const pityUrStar = this.state.pity.urStar + 1 >= PITY_MAX.urStar;
 
-    const grade = this.rollGrade(rates, pitySsr, pityUrStar && Math.random() < 0.65, frenzyBonus);
+    // Roll Sea Sovereign Boss encounter (live fishing only)
+    let activeBoss: SeaBossConfig | null = null;
+    if (!offlineSim) {
+      const bossStatus = this.getSeaBossStatus(this.state.currentSea);
+      if (this.bossGuaranteeSea === this.state.currentSea && this.bossGuaranteeCasts > 0) {
+        activeBoss = bossStatus.boss;
+        this.bossGuaranteeCasts = Math.max(0, this.bossGuaranteeCasts - 1);
+        if (this.bossGuaranteeCasts <= 0) {
+          this.bossGuaranteeSea = null;
+        }
+      } else if (Math.random() * 100 < bossStatus.chancePct) {
+        activeBoss = bossStatus.boss;
+      }
+    }
+
+    let grade = this.rollGrade(rates, pitySsr, pityUrStar && Math.random() < 0.65, frenzyBonus);
+    if (activeBoss && grade !== 'UR') {
+      grade = 'SSR';
+    }
 
     const weighted = seaSpecies.map((sp) => {
       let w = sp.baseDropRate;
@@ -2458,6 +3489,9 @@ export class GameController {
         break;
       }
     }
+    if (activeBoss) {
+      chosen = FISH_MAP[activeBoss.speciesId] || chosen;
+    }
 
     let rarity: RarityId = chosen.baseRarity;
     let rIdx = RARITY_ORDER.indexOf(rarity);
@@ -2490,6 +3524,8 @@ export class GameController {
     const weatherWeightMult = weather?.cfg.weightMult ?? 1;
     const frenzyWeightMult = frenzyBonus ? 1.2 : 1;
     const giantBrewDirect = this.isPotionActive('giant_brew') ? 1.22 : 1;
+    const tuningGiantDirect = this.state.tackleTuning === 'giant_lure' ? 1.12 : 1;
+    const bossWeightScale = activeBoss ? activeBoss.weightMult : 1;
     const sizeBoost =
       (chum ? chum.weightMult : 1) *
       bait.weightBonus *
@@ -2501,7 +3537,7 @@ export class GameController {
     if (chum && chum.shinyCrownMult >= 2.5 && Math.random() < 0.35) {
       sizeFactor = Math.max(sizeFactor, 0.84 + Math.random() * 0.16);
     }
-    if (pitySsr || grade === 'UR') {
+    if (pitySsr || grade === 'UR' || activeBoss) {
       sizeFactor = Math.max(sizeFactor, 0.72 + Math.random() * 0.28);
     }
 
@@ -2511,14 +3547,16 @@ export class GameController {
           (chosen.maxWeightKg - chosen.minWeightKg) * (0.15 + sizeFactor * 0.95)) *
         activeTimeWeightMult *
         frenzyWeightMult *
-        giantBrewDirect
+        giantBrewDirect *
+        tuningGiantDirect *
+        bossWeightScale
       ).toFixed(1)
     );
     const lengthCm = Number(
       (
         (chosen.minLengthCm +
           (chosen.maxLengthCm - chosen.minLengthCm) * (0.18 + sizeFactor * 0.9)) *
-        Math.sqrt(giantBrewDirect)
+        Math.sqrt(giantBrewDirect * tuningGiantDirect * bossWeightScale)
       ).toFixed(1)
     );
 
@@ -2548,6 +3586,9 @@ export class GameController {
       (68 + chosen.fightPower * 42 * RARITIES[rarity].staminaMult) / Math.pow(powerRatio, 0.42)
     );
     maxStamina = Math.max(55, Math.min(360, maxStamina));
+    if (activeBoss) {
+      maxStamina = Math.min(900, Math.round(maxStamina * activeBoss.staminaMult));
+    }
     const hookCut = 0.25 + stats.perfectHookBonus;
     const initialStamina =
       perfectHook && this.state.currentStyle === 'float'
@@ -2600,6 +3641,10 @@ export class GameController {
       counterSuccessCount: 0,
       zeroOverload: true,
       frenzyBonus,
+      bossId: activeBoss ? activeBoss.id : null,
+      bossPhase: activeBoss ? 1 : undefined,
+      bossEpithet: activeBoss ? activeBoss.epithet : undefined,
+      staggerTimer: 0,
       isTreasureChest,
       starFish
     };
@@ -2901,12 +3946,13 @@ export class GameController {
       if (this.state.autoFishing && this.biteTimer < this.biteWindow * 0.72) {
         this.attemptHookSet(false);
       } else if (this.biteTimer <= 0) {
+        this.state.flowStreak = 0;
         soundEngine.playFail();
         this.showBanner('鱼儿松口游走了，再抛一竿', '#e0b892');
         this.events.onToast('鱼儿松口游走了，下次浮漂下沉时轻点提竿即可。', 'info');
         this.resetToIdle();
         this.rollTargetRing();
-        this.events.onStateChange();
+        this.saveAndNotify();
       }
     } else if (this.phase === 'fighting' && this.fight) {
       this.updateFight(safeDt);
@@ -2942,7 +3988,10 @@ export class GameController {
       sonarBlips: this.sonarBlips,
       deckLampLevel: this.state.boatUpgrades.deck_lamp || 0,
       reduceShake: this.state.settings.reduceShake,
-      reduceFlash: this.state.settings.reduceFlash
+      reduceFlash: this.state.settings.reduceFlash,
+      sonarCooldownRatio: this.getSonarCooldownRatio(),
+      flowStreak: this.state.flowStreak,
+      isBossFight: Boolean(this.fight?.bossId)
     };
     this.canvas.render(safeDt, snap);
   }
@@ -3013,6 +4062,44 @@ export class GameController {
     this.events.onStateChange();
   }
 
+  private checkBossPhaseShift(f: ActiveFishFight): void {
+    if (!f.bossId || f.stamina <= 0) return;
+    const boss = SEA_BOSS_MAP[f.bossId];
+    if (!boss) return;
+    const staminaPct = f.stamina / Math.max(1, f.maxStamina);
+    const currentPhase = f.bossPhase ?? 1;
+
+    if (staminaPct <= 0.66 && currentPhase === 1) {
+      f.bossPhase = 2;
+      const nextStance: FishStance = f.species.fightBehavior === 'diver' ? 'dive' : 'breach';
+      f.stance = nextStance;
+      f.stanceTimer = 2.6;
+      f.jumpTimer = nextStance === 'breach' ? 0.95 : 0;
+      f.counterWindow = 1.25;
+      f.counterPrompt =
+        nextStance === 'dive' ? '霸主狂潜 · 压竿反制破防' : '霸主跃水 · 压竿反制破防';
+      this.autoCounterAttempted = false;
+      this.canvas.spawnBossPhaseBurst(f.fishX, f.fishY);
+      soundEngine.playBossPhaseShift();
+      this.showBanner(boss.phase2Callout, '#e66e7e');
+      this.events.onStateChange();
+    } else if (staminaPct <= 0.33 && currentPhase === 2) {
+      f.bossPhase = 3;
+      const nextStance: FishStance = f.stance === 'breach' ? 'dive' : 'breach';
+      f.stance = nextStance;
+      f.stanceTimer = 2.8;
+      f.jumpTimer = nextStance === 'breach' ? 0.95 : 0;
+      f.counterWindow = 1.25;
+      f.counterPrompt =
+        nextStance === 'dive' ? '终段沉压 · 压竿反制破防' : '终段洗鳃 · 压竿反制破防';
+      this.autoCounterAttempted = false;
+      this.canvas.spawnBossPhaseBurst(f.fishX, f.fishY);
+      soundEngine.playBossPhaseShift();
+      this.showBanner(boss.phase3Callout, '#f5c062');
+      this.events.onStateChange();
+    }
+  }
+
   private updateFight(dt: number): void {
     const f = this.fight!;
     const stats = this.getGearStats();
@@ -3021,6 +4108,10 @@ export class GameController {
     f.fishAggro = 0.35 + 0.5 * (Math.sin(f.fishPullPhase) * 0.5 + 0.5);
     if (f.jumpTimer > 0) f.jumpTimer = Math.max(0, f.jumpTimer - dt);
     if (f.furyBurstTimer > 0) f.furyBurstTimer = Math.max(0, f.furyBurstTimer - dt);
+    if (f.staggerTimer && f.staggerTimer > 0) {
+      f.staggerTimer = Math.max(0, f.staggerTimer - dt);
+    }
+    const isStaggered = (f.staggerTimer ?? 0) > 0;
 
     // Stance timer & transitions
     f.stanceTimer -= dt;
@@ -3037,8 +4128,9 @@ export class GameController {
       }
     }
 
-    const horizMult =
-      f.stance === 'sprint'
+    const horizMult = isStaggered
+      ? 0.4
+      : f.stance === 'sprint'
         ? 1.45
         : f.stance === 'exhausted'
           ? 0.45
@@ -3059,7 +4151,11 @@ export class GameController {
       !this.isHoldingAction &&
       !(
         this.state.autoPauseOnEpic &&
-        (rIdx >= 3 || f.grade === 'SSR' || f.grade === 'UR' || Boolean(f.starFish)) &&
+        (Boolean(f.bossId) ||
+          rIdx >= 3 ||
+          f.grade === 'SSR' ||
+          f.grade === 'UR' ||
+          Boolean(f.starFish)) &&
         this.autoAlertedCurrentFish
       );
 
@@ -3097,7 +4193,10 @@ export class GameController {
             : 1.0;
     const calmFactor = 1 - stats.tensionCalm;
 
-    const pullForce = (18 + f.species.fightPower * 9.5) * f.fishAggro * stancePullMult * calmFactor;
+    let pullForce = (18 + f.species.fightPower * 9.5) * f.fishAggro * stancePullMult * calmFactor;
+    if (isStaggered) {
+      pullForce *= 0.45;
+    }
     const reelForce = this.isReeling ? 58 + f.species.fightPower * 5 : -42;
     const sprintRecklessPenalty = f.stance === 'sprint' && this.isReeling ? pullForce * 0.34 : 0;
     const deltaT =
@@ -3118,9 +4217,10 @@ export class GameController {
     const speedFactor = (autoControlled ? 0.72 : 1.0) * speedPotionMult;
     const stanceDmgMult =
       f.stance === 'dive' ? 0.65 : f.stance === 'exhausted' ? 1.45 : 1.0;
+    const staggerDmgMult = isStaggered ? 1.65 : 1.0;
 
     if (inSweet) {
-      const dmg = (28 + stats.reelSpeed * 14) * speedFactor * stanceDmgMult * dt;
+      const dmg = (28 + stats.reelSpeed * 14) * speedFactor * stanceDmgMult * staggerDmgMult * dt;
       f.stamina = Math.max(0, f.stamina - dmg);
       f.fury = Math.min(100, f.fury + 24 * stats.furyGain * dt);
       f.breakProgress = Math.max(0, f.breakProgress - 32 * dt);
@@ -3129,7 +4229,7 @@ export class GameController {
       if (this.isReeling) {
         f.stamina = Math.max(
           0,
-          f.stamina - (14 + stats.reelSpeed * 6) * speedFactor * stanceDmgMult * dt
+          f.stamina - (14 + stats.reelSpeed * 6) * speedFactor * stanceDmgMult * staggerDmgMult * dt
         );
         f.fury = Math.min(100, f.fury + 12 * dt);
       }
@@ -3141,7 +4241,8 @@ export class GameController {
       if (f.tension > 86) this.canvas.triggerShake(4, 0.08);
     } else {
       const slack = (f.sweetMin - f.tension) / Math.max(10, f.sweetMin);
-      f.escapeProgress += (11 + slack * 18) * dt;
+      const escapeMult = this.state.tackleTuning === 'iron_hook' ? 0.8 : 1.0;
+      f.escapeProgress += (11 + slack * 18) * escapeMult * dt;
     }
 
     if (f.stamina <= 0) {
@@ -3149,11 +4250,14 @@ export class GameController {
       return;
     }
 
+    this.checkBossPhaseShift(f);
+
     if (f.breakProgress >= 100 || f.escapeProgress >= 100) {
       const overTension = f.breakProgress >= 100;
       const reason = overTension
         ? '鱼线拉力过高，冲刺时稍松手卸力即可稳住。'
         : '鱼儿挣脱游走了，再抛一竿试试。';
+      this.state.flowStreak = 0;
       soundEngine.playFail();
       this.canvas.triggerShake(8, 0.25);
       this.showBanner(
@@ -3164,7 +4268,7 @@ export class GameController {
       this.resetToIdle();
       this.rollTargetRing();
       this.autoCooldown = 1.4;
-      this.events.onStateChange();
+      this.saveAndNotify();
     }
   }
 
@@ -3211,6 +4315,75 @@ export class GameController {
     };
 
     this.state.totalCatches += 1;
+    this.state.flowStreak = Math.max(0, Math.floor(this.state.flowStreak || 0)) + 1;
+    this.state.stats.bestStreak = Math.max(
+      this.state.stats.bestStreak || 0,
+      this.state.flowStreak
+    );
+    const flowBonus = this.getFlowStreakBonus();
+    if (this.state.flowStreak >= 2) {
+      soundEngine.playStreakChime(this.state.flowStreak);
+    }
+
+    // Consume 1 cast of active Harbor Galley meal buff
+    if (this.state.galley.activeMeal) {
+      this.state.galley.activeMeal.remainingCasts -= 1;
+      if (this.state.galley.activeMeal.remainingCasts <= 0) {
+        this.state.galley.activeMeal = null;
+      }
+    }
+
+    // Award Sea Essence for high grades, shiny variants, and numbered Star Fish
+    let essenceGained = 0;
+    if (f.grade === 'SR') essenceGained += 2;
+    else if (f.grade === 'SSR') essenceGained += 5;
+    else if (f.grade === 'UR') essenceGained += 12;
+    if (f.starFish) essenceGained += 10;
+    if (f.isShiny) essenceGained += 3;
+    if (essenceGained > 0) {
+      this.awardEssence(essenceGained);
+    }
+
+    // Record Sea Sovereign Boss victory, rewards & Relic unlock
+    if (f.bossId) {
+      const boss = SEA_BOSS_MAP[f.bossId];
+      if (boss) {
+        const prevBossRec = this.state.bossRecords[boss.id];
+        const isFirstDefeat = !prevBossRec || prevBossRec.defeatedCount <= 0;
+        this.state.bossRecords[boss.id] = {
+          defeatedCount: (prevBossRec?.defeatedCount || 0) + 1,
+          bestWeightKg: Math.max(prevBossRec?.bestWeightKg || 0, f.weightKg),
+          firstDefeatedAt: prevBossRec?.firstDefeatedAt || Date.now()
+        };
+        this.state.stats.bossesDefeated = (this.state.stats.bossesDefeated || 0) + 1;
+        if (this.bossGuaranteeSea === boss.seaId) {
+          this.bossGuaranteeCasts = 0;
+          this.bossGuaranteeSea = null;
+        }
+
+        const bossEssence = boss.rewardEssence + (isFirstDefeat ? 15 : 0);
+        this.state.coins += boss.rewardCoins;
+        this.state.totalCoinsEarned += boss.rewardCoins;
+        this.awardEssence(bossEssence);
+        this.addAnglerXp(boss.rewardXp);
+
+        record.bossId = boss.id;
+        record.bossTitle = boss.name;
+
+        if (isFirstDefeat) {
+          this.events.onToast(
+            `讨伐海域霸主「${boss.name}」成功！获 +${boss.rewardCoins.toLocaleString()} 渔币、+${bossEssence} 海钓精粹，并永久解锁遗物「${boss.relicName}」：${boss.relicDesc}`,
+            'epic'
+          );
+        } else {
+          this.events.onToast(
+            `再次征服海域霸主「${boss.name}」！获 +${boss.rewardCoins.toLocaleString()} 渔币与 +${bossEssence} 海钓精粹。`,
+            'epic'
+          );
+        }
+      }
+    }
+
     if (f.weightKg > this.state.stats.heaviestCatchKg) {
       this.state.stats.heaviestCatchKg = f.weightKg;
     }
@@ -3239,17 +4412,14 @@ export class GameController {
         (this.state.livewell.chestDrops[bonusChest] || 0) + 1;
     }
 
-    soundEngine.playCatchFanfare(f.grade === 'UR' || f.starFish ? 6 : rIdx);
+    soundEngine.playCatchFanfare(f.bossId || f.grade === 'UR' || f.starFish ? 6 : rIdx);
     this.canvas.spawnSplash(f.fishX, f.fishY, 32, FISH_GRADES[f.grade].color, 1.5);
     this.lastCaughtRecord = record;
 
     // Progress XP, contracts, tournament & achievements
-    const xpGained = this.computeCatchXp(
-      f.rarity,
-      f.grade,
-      isNewSpecies,
-      f.isShiny,
-      f.frenzyBonus
+    const xpGained = Math.round(
+      this.computeCatchXp(f.rarity, f.grade, isNewSpecies, f.isShiny, f.frenzyBonus) *
+        flowBonus.xpMult
     );
     this.addAnglerXp(xpGained);
     this.updateContractsOnCatch(record, f.species);
@@ -3258,6 +4428,7 @@ export class GameController {
 
     const shouldAutoDeposit =
       this.state.autoFishing &&
+      !f.bossId &&
       rIdx < 3 &&
       f.grade !== 'SSR' &&
       f.grade !== 'UR' &&
@@ -3571,6 +4742,7 @@ export class GameController {
     for (let i = 0; i < count; i++) {
       rewards.push(this.rollSingleChestReward(tier));
     }
+    this.awardEssence(4 * count);
 
     soundEngine.playChestOpen();
     this.checkAchievements();
@@ -3729,6 +4901,10 @@ export class GameController {
     this.floatingBottle = null;
     this.tournamentRivalTargets = [];
     this.livewellUnboostedValue = 0;
+    this.sonarCooldownUntil = 0;
+    this.sonarPingBoostUntil = 0;
+    this.bossGuaranteeSea = null;
+    this.bossGuaranteeCasts = 0;
     if (this.state.activeTournament && !this.state.activeTournament.finished) {
       this.ensureTournamentTargets(this.state.activeTournament);
     }

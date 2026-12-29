@@ -53,6 +53,22 @@ interface ShockRing {
   maxLife: number;
 }
 
+interface BossPhaseBurst {
+  normX: number;
+  normY: number;
+  life: number;
+  maxLife: number;
+}
+
+interface SonarLayout {
+  isNarrow: boolean;
+  cx: number;
+  cy: number;
+  radius: number;
+  outerR: number;
+  innerR: number;
+}
+
 interface AmbientSpec {
   x: number;
   y: number;
@@ -241,12 +257,19 @@ export interface CanvasRenderSnapshot {
   deckLampLevel: number; // 0..5
   reduceShake: boolean;
   reduceFlash: boolean;
+  sonarCooldownRatio?: number; // 0 = ready to ping, 0..1 = recharging ratio
+  flowStreak?: number;
+  isBossFight?: boolean;
 }
 
 const MAX_PARTICLES = 240;
 const MAX_RIPPLES = 42;
 const MAX_SHOCK_RINGS = 16;
+const MAX_BOSS_BURSTS = 4;
 const SEA_FADE_DURATION = 0.35;
+const SONAR_PING_DURATION = 2.8;
+const TARGET_RING_HIT_WINDOW = 0.045;
+const FRENZY_SPOT_HIT_DIST = 0.085;
 const BOTTLE_HIT_RADIUS = 44;
 
 function clamp(v: number, min: number, max: number): number {
@@ -269,6 +292,7 @@ export class FishingCanvas {
   private particles: Particle[] = [];
   private ripples: Ripple[] = [];
   private shockRings: ShockRing[] = [];
+  private bossPhaseBursts: BossPhaseBurst[] = [];
   private ambient: AmbientSpec[] = [];
   private skyStars: SkyStar[] = [];
   private shadows: SwimShadow[] = [];
@@ -287,6 +311,13 @@ export class FishingCanvas {
   private hitstopTimer = 0;
   private flashAlpha = 0;
   private flashColor = '#f0ce6e';
+  private lastReduceShake = false;
+  private lastReduceFlash = false;
+
+  // Active ocean sonar ping wave state (2.8s expanding sweep from boat bow)
+  private sonarPingActive = false;
+  private sonarPingElapsed = 0;
+  private sonarPingHasRare = false;
 
   private time = 0;
   private rodWhip = 0;
@@ -437,6 +468,120 @@ export class FishingCanvas {
     const bob = Math.sin(this.time * 2.8 + bottle.bobPhase) * 3.5;
     const dist = Math.hypot(cx - pt.x, cy - (pt.y + bob * 0.5));
     return dist <= BOTTLE_HIT_RADIUS;
+  }
+
+  private getSonarLayout(): SonarLayout {
+    const isNarrow = this.width < 680;
+    const radius = isNarrow ? 42 : clamp(Math.round(this.width * 0.045), 48, 60);
+    const outerR = radius + 6;
+    const innerR = radius - 3;
+    // Desktop: bottom-left above dock. Narrow mobile: top-right below top HUD (never touches dock or rod).
+    const cx = isNarrow ? this.width - 14 - outerR : 20 + outerR;
+    const cy = isNarrow
+      ? clamp(98 + outerR, 76 + outerR, this.height - 130 - outerR)
+      : clamp(this.height - 132 - outerR, 92 + outerR, this.height - 118 - outerR);
+    return { isNarrow, cx, cy, radius, outerR, innerR };
+  }
+
+  public triggerSonarPing(hasRareEcho = false): void {
+    this.sonarPingActive = true;
+    this.sonarPingElapsed = 0;
+    this.sonarPingHasRare = hasRareEcho;
+  }
+
+  public hitTestSonar(
+    clientX: number,
+    clientY: number,
+    sonarLevel: number,
+    showSonar: boolean
+  ): boolean {
+    if (sonarLevel <= 0 || !showSonar) return false;
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    const x = ((clientX - rect.left) / rect.width) * this.width;
+    const y = ((clientY - rect.top) / rect.height) * this.height;
+    const layout = this.getSonarLayout();
+    if (Math.hypot(x - layout.cx, y - layout.cy) <= layout.outerR + 6) {
+      return true;
+    }
+    // Also accept taps on the attached brass nameplate caption directly below the scope
+    const tagHalfW = layout.isNarrow ? 40 : 44;
+    const tagTop = layout.cy + layout.outerR - 9;
+    const tagBot = tagTop + 20;
+    return x >= layout.cx - tagHalfW && x <= layout.cx + tagHalfW && y >= tagTop && y <= tagBot;
+  }
+
+  public spawnBossPhaseBurst(normX: number, normY: number): void {
+    const pt = this.mapWaterPoint(normX, normY);
+    const persp = 0.72 + pt.depth * 0.42;
+
+    if (this.bossPhaseBursts.length >= MAX_BOSS_BURSTS) {
+      this.bossPhaseBursts.shift();
+    }
+    this.bossPhaseBursts.push({
+      normX,
+      normY,
+      life: 0,
+      maxLife: 0.92
+    });
+
+    // Strong boss phase hitstop & trauma shake (attenuated cleanly when reduceFlash / reduceShake are active)
+    this.triggerHitstop(0.11, '#d9483b');
+    if (this.lastReduceFlash) {
+      this.flashAlpha = Math.min(this.flashAlpha, 0.22);
+    }
+    this.addTrauma(this.lastReduceShake ? 0.55 : 0.92);
+    this.triggerRodWhip();
+
+    // Heavy crimson & antique-gold eruption splashes
+    this.spawnSplash(normX, normY, 34, '#f4c86a', 1.85);
+    this.spawnSplash(normX, normY, 18, '#d94038', 1.45);
+
+    // Expanding crimson-gold shockwave rings
+    this.pushShockRing({
+      x: pt.x,
+      y: pt.y - 18,
+      radius: 14,
+      maxRadius: 162 * persp,
+      color: '#d93d38',
+      secondaryColor: '#f5d072',
+      lineWidth: 4.0,
+      life: 0,
+      maxLife: 0.56
+    });
+    this.pushShockRing({
+      x: pt.x,
+      y: pt.y - 18,
+      radius: 8,
+      maxRadius: 108 * persp,
+      color: '#f5d072',
+      secondaryColor: '#fff1c4',
+      lineWidth: 2.8,
+      life: 0,
+      maxLife: 0.42
+    });
+
+    // Surging upward water-pillar spray & crimson-gold embers
+    const pillarColors = ['#c92d34', '#e85240', '#f5ce6e', '#fff0be'];
+    for (let i = 0; i < 32; i++) {
+      const spreadX = (Math.random() - 0.5) * 44 * persp;
+      const vx = spreadX * 2.6 + (Math.random() - 0.5) * 85;
+      const vy = -(210 + Math.random() * 270) * persp;
+      this.pushParticle({
+        x: pt.x + spreadX * 0.65,
+        y: pt.y - Math.random() * 22,
+        vx,
+        vy,
+        size: i % 3 === 0 ? 5 : 3 + (i % 2),
+        color: pillarColors[i % pillarColors.length],
+        alpha: 1,
+        life: 0,
+        maxLife: 0.48 + Math.random() * 0.42,
+        gravity: 410,
+        glow: i % 2 === 0,
+        layer: i % 3 === 0 ? 'over' : 'water'
+      });
+    }
   }
 
   private pushParticle(p: Particle): void {
@@ -689,6 +834,17 @@ export class FishingCanvas {
   public render(dt: number, snap: CanvasRenderSnapshot): void {
     const realDt = clamp(dt, 0, 0.05);
     this.realClock += realDt;
+    this.lastReduceShake = snap.reduceShake;
+    this.lastReduceFlash = snap.reduceFlash;
+
+    // Advance active 2.8s ocean sonar ping wave in real time
+    if (this.sonarPingActive) {
+      this.sonarPingElapsed += realDt;
+      if (this.sonarPingElapsed >= SONAR_PING_DURATION) {
+        this.sonarPingActive = false;
+        this.sonarPingElapsed = 0;
+      }
+    }
 
     // Hitstop slows simulation time only; trauma, flash, and transitions always run in real time
     let simDt = realDt;
@@ -823,9 +979,14 @@ export class FishingCanvas {
     this.drawParticles(ctx, 'over');
     this.drawShockRings(ctx);
 
+    // Subtle atmospheric crimson-amber edge vignette during Sea Sovereign Boss encounters
+    if (snap.phase === 'fighting' && Boolean(snap.fight?.bossId || snap.isBossFight)) {
+      this.drawBossEncounterVignette(ctx, snap);
+    }
+
     // Antique Brass Phosphor Fish-Finder Sonar (mounted cleanly clear of dock & rod)
     if (snap.sonarLevel > 0 && snap.showSonar) {
-      this.drawAntiqueBrassSonar(ctx, snap);
+      this.drawSonarScope(ctx, snap);
     }
 
     // Accessible Flash / Reduced-Flash Subtle Tint
@@ -1209,6 +1370,7 @@ export class FishingCanvas {
     }
 
     // Ambient submerged swimming fish shadows
+    const sonarWave = this.sonarPingActive ? this.getSonarWaveMetrics(snap.seaId, bg) : null;
     for (const sh of this.shadows) {
       const sx = sh.u * this.width;
       const deckY = this.getDeckArcY(sx, snap.seaId, bg);
@@ -1218,6 +1380,46 @@ export class FishingCanvas {
       const dir = sh.vu >= 0 ? 1 : -1;
       const length = sh.baseLen * persp * (isGoldChum && sh.isGiant ? 1.28 : 1);
       const depthFade = 0.48 + sh.depth * 0.52;
+
+      // Active sonar ping wave temporarily illuminates submerged fish shadows underneath
+      const sonarIllum = sonarWave ? this.evalSonarShadowIllumination(sx, sy, sonarWave) : 0;
+      const isRareGiantGlow = sonarIllum > 0.02 && sh.isGiant && this.sonarPingHasRare;
+
+      let submergedGlow: string | null =
+        isGoldChum && sh.isGiant
+          ? 'rgba(255, 206, 78, 0.16)'
+          : isFluorChum
+            ? 'rgba(72, 245, 255, 0.14)'
+            : null;
+
+      if (isRareGiantGlow) {
+        const shimmer = 0.5 + 0.5 * Math.sin(this.time * 10.5 + sh.phase);
+        const auraR = length * 0.85;
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        const aura = ctx.createRadialGradient(sx, sy, 4, sx, sy, auraR);
+        aura.addColorStop(
+          0,
+          `rgba(255, 228, 128, ${(sonarIllum * (0.3 + shimmer * 0.22)).toFixed(3)})`
+        );
+        aura.addColorStop(
+          0.52,
+          `rgba(76, 244, 198, ${(sonarIllum * (0.24 + (1 - shimmer) * 0.14)).toFixed(3)})`
+        );
+        aura.addColorStop(1, 'rgba(42, 214, 178, 0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, auraR, auraR * flattenY * 1.1, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        submergedGlow =
+          shimmer > 0.46
+            ? `rgba(255, 224, 118, ${(0.24 + sonarIllum * 0.42).toFixed(3)})`
+            : `rgba(88, 252, 210, ${(0.22 + sonarIllum * 0.38).toFixed(3)})`;
+      } else if (sonarIllum > 0.02) {
+        submergedGlow = `rgba(74, 244, 204, ${(0.16 + sonarIllum * 0.34).toFixed(3)})`;
+      }
 
       this.drawOrganicFishShadow(ctx, {
         x: sx,
@@ -1229,13 +1431,8 @@ export class FishingCanvas {
         tailAmp: 0.22,
         multiplyColor: pal.shadowMultiply,
         softColor: pal.shadowSoft,
-        alphaScale: depthFade,
-        submergedGlow:
-          isGoldChum && sh.isGiant
-            ? 'rgba(255, 206, 78, 0.16)'
-            : isFluorChum
-              ? 'rgba(72, 245, 255, 0.14)'
-              : null
+        alphaScale: clamp(depthFade + sonarIllum * 0.34, 0.2, 1),
+        submergedGlow
       });
     }
 
@@ -1476,6 +1673,11 @@ export class FishingCanvas {
       ctx.restore();
     }
 
+    // 6b. Active Ocean Sonar Ping Wave & Echoing Depth-Ring Pulses
+    if (this.sonarPingActive) {
+      this.drawActiveSonarPingWave(ctx, snap, bg);
+    }
+
     // 7. Target golden cast ring
     if (snap.phase === 'idle' || snap.phase === 'charging' || snap.phase === 'casting') {
       this.drawTargetRing(ctx, snap);
@@ -1493,10 +1695,199 @@ export class FishingCanvas {
       ctx.restore();
     }
 
-    // 9. Stance-reactive fighting water surface effects
+    // 9. Stance-reactive fighting water surface effects & Boss stagger break ring
     if (snap.phase === 'fighting' && snap.fight) {
       this.drawFightStanceWaterCues(ctx, snap.fight, pal.foamColor);
+      if (
+        Boolean(snap.fight.bossId || snap.isBossFight) &&
+        (snap.fight.staggerTimer ?? 0) > 0
+      ) {
+        this.drawBossStaggerBreakRing(ctx, snap.fight);
+      }
     }
+  }
+
+  private getSonarWaveMetrics(seaId: SeaId, bg: BgRect) {
+    const hY = this.getHorizonY(seaId, bg);
+    const bowX = this.width * 0.5;
+    const bowY = this.getDeckArcY(bowX, seaId, bg) + 6;
+    const waterBandH = Math.max(120, bowY - hY);
+    const p = clamp(this.sonarPingElapsed / SONAR_PING_DURATION, 0, 1);
+    const ease = 1 - Math.pow(1 - p, 1.55);
+    const maxRx = Math.max(this.width * 0.76, waterBandH * 2.2);
+    const maxRy = waterBandH * 1.22;
+    const rx = 26 + ease * maxRx;
+    const ry = 12 + ease * maxRy;
+    return { hY, bowX, bowY, waterBandH, p, ease, rx, ry, maxRx, maxRy };
+  }
+
+  private evalSonarShadowIllumination(
+    sx: number,
+    sy: number,
+    wave: { bowX: number; bowY: number; p: number; rx: number; ry: number }
+  ): number {
+    const normDist = Math.hypot(
+      (sx - wave.bowX) / Math.max(1, wave.rx),
+      (sy - wave.bowY) / Math.max(1, wave.ry)
+    );
+    if (normDist > 1.06) return 0;
+    const hitProgress = clamp((1.06 - normDist) / 0.16, 0, 1);
+    const tailFade = clamp((1 - wave.p) / 0.42, 0, 1);
+    const crestBoost = Math.exp(-Math.pow((normDist - 0.94) / 0.2, 2));
+    return hitProgress * tailFade * (0.52 + 0.48 * crestBoost);
+  }
+
+  private drawActiveSonarPingWave(
+    ctx: CanvasRenderingContext2D,
+    snap: CanvasRenderSnapshot,
+    bg: BgRect
+  ): void {
+    const wave = this.getSonarWaveMetrics(snap.seaId, bg);
+    const flashScale = snap.reduceFlash ? 0.68 : 1.0;
+    const fade =
+      clamp(wave.p / 0.07, 0, 1) * clamp((1 - wave.p) / 0.38, 0, 1) * flashScale;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+
+    // 1. Primary sweeping translucent emerald-teal sonar ring wave from boat bow
+    if (fade > 0.005) {
+      // Wide soft emerald-teal trailing wake band
+      ctx.strokeStyle = `rgba(42, 224, 186, ${(0.18 * fade).toFixed(3)})`;
+      ctx.lineWidth = 20 * (1 - wave.p * 0.35);
+      ctx.beginPath();
+      ctx.ellipse(wave.bowX, wave.bowY, wave.rx, wave.ry, 0, Math.PI, Math.PI * 2);
+      ctx.stroke();
+
+      // Medium bright turquoise acoustic band
+      ctx.strokeStyle = `rgba(88, 246, 212, ${(0.38 * fade).toFixed(3)})`;
+      ctx.lineWidth = 6.5 * (1 - wave.p * 0.25);
+      ctx.beginPath();
+      ctx.ellipse(wave.bowX, wave.bowY, wave.rx, wave.ry, 0, Math.PI, Math.PI * 2);
+      ctx.stroke();
+
+      // Crisp luminous leading wave crest
+      ctx.strokeStyle = this.sonarPingHasRare
+        ? `rgba(248, 232, 152, ${(0.74 * fade).toFixed(3)})`
+        : `rgba(176, 255, 236, ${(0.76 * fade).toFixed(3)})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(wave.bowX, wave.bowY, wave.rx + 1.5, wave.ry + 1, 0, Math.PI, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 2. Faint echoing depth-ring pulses trailing across the water surface
+    const echoOffsets = [0.16, 0.34];
+    for (let idx = 0; idx < echoOffsets.length; idx++) {
+      const ep = wave.p - echoOffsets[idx];
+      if (ep <= 0 || ep >= 0.96) continue;
+      const eEase = 1 - Math.pow(1 - ep, 1.55);
+      const erx = 24 + eEase * wave.maxRx;
+      const ery = 10 + eEase * wave.maxRy;
+      const eFade =
+        clamp(ep / 0.08, 0, 1) *
+        clamp((0.96 - ep) / 0.45, 0, 1) *
+        (idx === 0 ? 0.44 : 0.28) *
+        flashScale;
+
+      ctx.strokeStyle =
+        this.sonarPingHasRare && idx === 0
+          ? `rgba(245, 220, 128, ${eFade.toFixed(3)})`
+          : `rgba(92, 240, 206, ${eFade.toFixed(3)})`;
+      ctx.lineWidth = idx === 0 ? 1.8 : 1.3;
+      ctx.setLineDash(idx === 0 ? [10, 7] : [6, 9]);
+      ctx.lineDashOffset = -this.time * (22 + idx * 10);
+      ctx.beginPath();
+      ctx.ellipse(wave.bowX, wave.bowY, erx, ery, 0, Math.PI, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // 3. Echoing water-surface rings right above illuminated submerged fish shadows
+    for (const sh of this.shadows) {
+      const sx = sh.u * this.width;
+      const deckY = this.getDeckArcY(sx, snap.seaId, bg);
+      const sy = wave.hY + (deckY - wave.hY) * sh.depth;
+      const illum = this.evalSonarShadowIllumination(sx, sy, wave);
+      if (illum < 0.14) continue;
+
+      const persp = 0.55 + sh.depth * 0.65;
+      const pulse = (this.time * 1.45 + sh.phase) % 1;
+      const ringRx = (12 + pulse * (sh.isGiant ? 34 : 22)) * persp;
+      const ringRy = ringRx * 0.34;
+      const isRareGiant = sh.isGiant && this.sonarPingHasRare;
+
+      ctx.strokeStyle = isRareGiant
+        ? `rgba(255, 226, 126, ${(illum * (1 - pulse * 0.68) * 0.85 * flashScale).toFixed(3)})`
+        : `rgba(104, 248, 214, ${(illum * (1 - pulse * 0.72) * 0.56 * flashScale).toFixed(3)})`;
+      ctx.lineWidth = isRareGiant ? 2.2 : 1.5;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, ringRx, ringRy, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (isRareGiant) {
+        const innerRx = (10 + ((pulse + 0.45) % 1) * 28) * persp;
+        ctx.strokeStyle = `rgba(92, 250, 212, ${(illum * 0.65 * flashScale).toFixed(3)})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, innerRx, innerRx * 0.34, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  private drawBossStaggerBreakRing(ctx: CanvasRenderingContext2D, f: ActiveFishFight): void {
+    const pt = this.mapWaterPoint(f.fishX, f.fishY);
+    const persp = 0.74 + pt.depth * 0.44;
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * 10);
+    const rx = (48 + pulse * 5) * persp;
+    const ry = rx * 0.35;
+
+    ctx.save();
+
+    // Warm glowing antique-gold break aura on water surface
+    ctx.globalCompositeOperation = 'screen';
+    const aura = ctx.createRadialGradient(pt.x, pt.y, 4, pt.x, pt.y, rx * 1.32);
+    aura.addColorStop(0, 'rgba(255, 234, 152, 0.34)');
+    aura.addColorStop(0.58, 'rgba(224, 174, 72, 0.16)');
+    aura.addColorStop(1, 'rgba(224, 174, 72, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.ellipse(pt.x, pt.y, rx * 1.32, ry * 1.32, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+
+    // Crisp solid antique-gold inner break ring
+    ctx.shadowColor = '#ffe484';
+    ctx.shadowBlur = 11;
+    ctx.strokeStyle = '#f5d272';
+    ctx.lineWidth = 3.0;
+    ctx.beginPath();
+    ctx.ellipse(pt.x, pt.y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Rotating segmented outer antique-gold halo ring
+    ctx.strokeStyle = '#fff2be';
+    ctx.lineWidth = 2.0;
+    ctx.setLineDash([12, 8]);
+    ctx.lineDashOffset = -this.time * 38;
+    ctx.beginPath();
+    ctx.ellipse(pt.x, pt.y, rx * 1.18, ry * 1.18, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 4 cardinal antique-gold break notch ticks
+    ctx.fillStyle = '#fff3c4';
+    for (let k = 0; k < 4; k++) {
+      const a = (k * Math.PI) / 2;
+      const tx = pt.x + Math.cos(a) * rx * 1.18;
+      const ty = pt.y + Math.sin(a) * ry * 1.18;
+      ctx.fillRect(Math.round(tx - 2.5), Math.round(ty - 2.5), 5, 5);
+    }
+
+    ctx.restore();
   }
 
   private drawTimeOfDayWaterGrading(
@@ -1826,22 +2217,30 @@ export class FishingCanvas {
     if (snap.phase === 'charging') {
       const castNormY = 0.68 - snap.chargeRatio * 0.24;
       const castPt = this.mapWaterPoint(snap.targetRingX, castNormY);
-      const inSweet = Math.abs(castNormY - snap.targetRingY) < 0.045;
-      ctx.fillStyle = inSweet ? '#78eba8' : '#f0cb72';
+      const inTarget = Math.abs(castNormY - snap.targetRingY) < TARGET_RING_HIT_WINDOW;
+      const inFrenzy = Boolean(
+        snap.frenzySpot &&
+          snap.frenzySpot.active &&
+          snap.frenzySpot.seaId === snap.seaId &&
+          Math.hypot(snap.targetRingX - snap.frenzySpot.x, castNormY - snap.frenzySpot.y) <
+            FRENZY_SPOT_HIT_DIST
+      );
+      const inSweet = inTarget || inFrenzy;
+      ctx.fillStyle = inSweet ? 'rgba(255, 228, 132, 0.35)' : 'rgba(243, 234, 216, 0.28)';
       ctx.beginPath();
-      ctx.ellipse(castPt.x, castPt.y, inSweet ? 13 : 8, inSweet ? 4.5 : 3, 0, 0, Math.PI * 2);
+      ctx.ellipse(castPt.x, castPt.y, inSweet ? 14 : 9, inSweet ? 4.8 : 3.2, 0, 0, Math.PI * 2);
       ctx.fill();
 
       this.drawCanvasPill(
         ctx,
-        inSweet ? '完美落点' : '蓄力松手抛竿',
+        inFrenzy && !inTarget ? '鱼潮精准落点' : inSweet ? '完美落点' : '蓄力松手抛竿',
         pt.x,
         Math.max(minPillY, pt.y - 24),
-        inSweet ? '#8af0b4' : '#f5dfa2',
+        inSweet ? '#ffe484' : '#f5dfa2',
         12,
         12,
         5,
-        inSweet ? 'rgba(122, 232, 166, 0.72)' : undefined
+        inSweet ? 'rgba(255, 228, 132, 0.84)' : undefined
       );
     } else if (!nearFrenzy) {
       const label =
@@ -1893,21 +2292,27 @@ export class FishingCanvas {
     ctx.quadraticCurveTo(x, y, x + r, y);
     ctx.closePath();
 
-    // Warm oiled-teak lacquer fill
+    // Warm oiled-teak lacquer fill with crisp drop shadow for sharp readability over bright noon clouds
+    ctx.save();
+    ctx.shadowColor = 'rgba(5, 3, 2, 0.76)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 3;
     const bgGrad = ctx.createLinearGradient(x, y, x, y + h);
-    bgGrad.addColorStop(0, 'rgba(30, 22, 15, 0.85)');
-    bgGrad.addColorStop(0.5, 'rgba(22, 16, 11, 0.82)');
-    bgGrad.addColorStop(1, 'rgba(16, 11, 8, 0.88)');
+    bgGrad.addColorStop(0, 'rgba(26, 19, 13, 0.92)');
+    bgGrad.addColorStop(0.5, 'rgba(18, 13, 9, 0.90)');
+    bgGrad.addColorStop(1, 'rgba(12, 8, 6, 0.95)');
     ctx.fillStyle = bgGrad;
     ctx.fill();
+    ctx.restore();
 
     // Antique-brass border
-    ctx.strokeStyle = borderOverride ?? 'rgba(212, 174, 100, 0.58)';
+    ctx.strokeStyle = borderOverride ?? 'rgba(218, 180, 106, 0.68)';
     ctx.lineWidth = 1.25;
     ctx.stroke();
 
     // Subtle warm inner top bevel highlight
-    ctx.strokeStyle = 'rgba(246, 220, 164, 0.14)';
+    ctx.strokeStyle = 'rgba(246, 220, 164, 0.16)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(x + r + 1, y + 1.5);
@@ -1916,7 +2321,7 @@ export class FishingCanvas {
 
     // Tiny antique-brass flank studs on wide plaques
     if (w >= 104) {
-      ctx.fillStyle = borderOverride ?? 'rgba(218, 182, 108, 0.68)';
+      ctx.fillStyle = borderOverride ?? 'rgba(222, 186, 112, 0.74)';
       const studY = Math.round(y + h * 0.5);
       ctx.fillRect(x + 5, studY - 1, 2, 2);
       ctx.fillRect(x + w - 7, studY - 1, 2, 2);
@@ -1924,8 +2329,8 @@ export class FishingCanvas {
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(8, 5, 3, 0.72)';
-    ctx.fillText(text, Math.round(x + w * 0.5), Math.round(y + h * 0.5 + 1.2));
+    ctx.fillStyle = 'rgba(4, 2, 1, 0.88)';
+    ctx.fillText(text, Math.round(x + w * 0.5), Math.round(y + h * 0.5 + 1.4));
     ctx.fillStyle = textColor;
     ctx.fillText(text, Math.round(x + w * 0.5), Math.round(y + h * 0.5 + 0.3));
     ctx.restore();
@@ -2560,8 +2965,83 @@ export class FishingCanvas {
 
     this.drawParticles(ctx, 'water');
 
+    if (this.bossPhaseBursts.length > 0) {
+      this.drawBossPhaseBursts(ctx, snap);
+    }
+
     if (snap.fight && snap.fight.furyBurstTimer > 0) {
       this.drawFuryArcs(ctx, snap.fight, tipX, tipY);
+    }
+  }
+
+  private drawBossPhaseBursts(ctx: CanvasRenderingContext2D, snap: CanvasRenderSnapshot): void {
+    const intensity = snap.reduceFlash ? 0.58 : 1.0;
+
+    for (const burst of this.bossPhaseBursts) {
+      const pt = this.mapWaterPoint(burst.normX, burst.normY);
+      const persp = 0.72 + pt.depth * 0.42;
+      const t = clamp(burst.life / burst.maxLife, 0, 1);
+      const rise = clamp(t / 0.18, 0, 1);
+      const fade = 1 - Math.pow(clamp((t - 0.22) / 0.78, 0, 1), 1.35);
+      const alpha = fade * intensity;
+      if (alpha <= 0.01) continue;
+
+      const pillarH = (205 + pt.depth * 55) * rise * persp;
+      const baseW = (46 + rise * 14) * persp;
+      const topW = baseW * 0.42;
+      const fx = pt.x;
+      const fy = pt.y + 6;
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+
+      // Outer deep-crimson water eruption pillar
+      const outerGrad = ctx.createLinearGradient(fx, fy - pillarH, fx, fy);
+      outerGrad.addColorStop(0, 'rgba(182, 34, 38, 0)');
+      outerGrad.addColorStop(0.32, `rgba(196, 42, 42, ${(0.42 * alpha).toFixed(3)})`);
+      outerGrad.addColorStop(0.76, `rgba(222, 82, 48, ${(0.56 * alpha).toFixed(3)})`);
+      outerGrad.addColorStop(1, `rgba(244, 178, 86, ${(0.64 * alpha).toFixed(3)})`);
+      ctx.fillStyle = outerGrad;
+      ctx.beginPath();
+      ctx.moveTo(fx - baseW, fy);
+      ctx.quadraticCurveTo(fx - baseW * 0.65, fy - pillarH * 0.52, fx - topW, fy - pillarH);
+      ctx.lineTo(fx + topW, fy - pillarH);
+      ctx.quadraticCurveTo(fx + baseW * 0.65, fy - pillarH * 0.52, fx + baseW, fy);
+      ctx.closePath();
+      ctx.fill();
+
+      // Inner incandescent antique-gold eruption core
+      const coreW = baseW * 0.46;
+      const coreGrad = ctx.createLinearGradient(fx, fy - pillarH * 0.92, fx, fy);
+      coreGrad.addColorStop(0, 'rgba(255, 232, 148, 0)');
+      coreGrad.addColorStop(0.38, `rgba(255, 212, 108, ${(0.52 * alpha).toFixed(3)})`);
+      coreGrad.addColorStop(0.84, `rgba(255, 242, 198, ${(0.72 * alpha).toFixed(3)})`);
+      coreGrad.addColorStop(1, `rgba(255, 250, 224, ${(0.78 * alpha).toFixed(3)})`);
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.moveTo(fx - coreW, fy);
+      ctx.lineTo(fx - coreW * 0.38, fy - pillarH * 0.92);
+      ctx.lineTo(fx + coreW * 0.38, fy - pillarH * 0.92);
+      ctx.lineTo(fx + coreW, fy);
+      ctx.closePath();
+      ctx.fill();
+
+      // Churning crimson-gold foam crown at the base of the water pillar
+      const crownRx = baseW * (1.15 + t * 0.55);
+      const crownRy = crownRx * 0.34;
+      ctx.strokeStyle = `rgba(255, 224, 134, ${(0.76 * alpha).toFixed(3)})`;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.ellipse(fx, fy - 4, crownRx, crownRy, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(218, 56, 48, ${(0.62 * alpha).toFixed(3)})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(fx, fy - 4, crownRx * 1.24, crownRy * 1.24, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.restore();
     }
   }
 
@@ -2658,6 +3138,157 @@ export class FishingCanvas {
 
     // 3. First-Person Pixel Sea Fishing Rod (all 7 bespoke rod sprites)
     this.drawFirstPersonRod(ctx, snap, geom);
+
+    // 4. Tactile Parabolic Cast Arc Preview during charging phase (crisp in Layer 5)
+    if (snap.phase === 'charging') {
+      this.drawParabolicCastArc(ctx, snap, geom);
+    }
+  }
+
+  private drawParabolicCastArc(
+    ctx: CanvasRenderingContext2D,
+    snap: CanvasRenderSnapshot,
+    geom: { baseX: number; baseY: number; ctrlX: number; ctrlY: number; tipX: number; tipY: number }
+  ): void {
+    const castNormX = snap.targetRingX;
+    const castNormY = 0.68 - snap.chargeRatio * 0.24;
+    const castPt = this.mapWaterPoint(castNormX, castNormY);
+
+    // Proximity to golden target ring OR active feeding frenzy spot drives smooth ivory -> bright gold shift
+    const targetDist = Math.abs(castNormY - snap.targetRingY);
+    const inTarget = targetDist < TARGET_RING_HIT_WINDOW;
+    const targetMix = clamp(
+      1 - Math.max(0, targetDist - TARGET_RING_HIT_WINDOW) / 0.048,
+      0,
+      1
+    );
+
+    let inFrenzy = false;
+    let frenzyMix = 0;
+    if (snap.frenzySpot && snap.frenzySpot.active && snap.frenzySpot.seaId === snap.seaId) {
+      const frenzyDist = Math.hypot(
+        castNormX - snap.frenzySpot.x,
+        castNormY - snap.frenzySpot.y
+      );
+      inFrenzy = frenzyDist < FRENZY_SPOT_HIT_DIST;
+      frenzyMix = clamp(
+        1 - Math.max(0, frenzyDist - FRENZY_SPOT_HIT_DIST) / 0.055,
+        0,
+        1
+      );
+    }
+
+    const inHighlight = inTarget || inFrenzy;
+    const goldMix = Math.max(targetMix, frenzyMix);
+
+    // Smooth RGB + alpha interpolation: rgba(243, 234, 216, 0.72) -> #ffe484 (rgba(255, 228, 132, 0.96))
+    const r = Math.round(243 + (255 - 243) * goldMix);
+    const g = Math.round(234 + (228 - 234) * goldMix);
+    const b = Math.round(216 + (132 - 216) * goldMix);
+    const arcAlpha = 0.72 + (0.96 - 0.72) * goldMix;
+    const strokeColor =
+      goldMix >= 0.99 ? '#ffe484' : `rgba(${r}, ${g}, ${b}, ${arcAlpha.toFixed(3)})`;
+
+    // Parabolic curve control point arcing high from bent rod tip down to water landing point
+    const minPeakY = Math.max(44, this.height * 0.075);
+    const rawPeakY = Math.min(geom.tipY, castPt.y) - (86 + snap.chargeRatio * 74);
+    const arcPeakY = Math.max(minPeakY, rawPeakY);
+    const arcCtrlX = (geom.tipX + castPt.x) * 0.5;
+    const arcCtrlY = 2 * arcPeakY - 0.5 * (geom.tipY + castPt.y);
+
+    ctx.save();
+
+    // Subtle dark backing dash so the dotted trajectory stays legible against sunlit clouds
+    ctx.strokeStyle = 'rgba(12, 16, 22, 0.36)';
+    ctx.lineWidth = 3.8 + goldMix * 0.8;
+    ctx.lineCap = 'round';
+    ctx.setLineDash([5, 8]);
+    ctx.lineDashOffset = -this.time * 42;
+    ctx.beginPath();
+    ctx.moveTo(geom.tipX, geom.tipY);
+    ctx.quadraticCurveTo(arcCtrlX, arcCtrlY, castPt.x, castPt.y);
+    ctx.stroke();
+
+    // Main graceful dotted parabolic trajectory curve
+    if (goldMix > 0.25) {
+      ctx.shadowColor = '#ffe484';
+      ctx.shadowBlur = 10 * goldMix;
+    }
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = 2.2 + goldMix * 0.85;
+    ctx.beginPath();
+    ctx.moveTo(geom.tipX, geom.tipY);
+    ctx.quadraticCurveTo(arcCtrlX, arcCtrlY, castPt.x, castPt.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Flowing luminous trajectory beads traveling from rod tip toward water landing point
+    const beadCount = 6;
+    const beadFlow = (this.time * 0.72) % 1;
+    for (let i = 0; i < beadCount; i++) {
+      const t = (i / beadCount + beadFlow / beadCount) % 1;
+      if (t < 0.06 || t > 0.96) continue;
+      const pt = this.quadPoint(
+        geom.tipX,
+        geom.tipY,
+        arcCtrlX,
+        arcCtrlY,
+        castPt.x,
+        castPt.y,
+        t
+      );
+      const edgeFade = Math.sin(t * Math.PI);
+      const dotR = (1.6 + goldMix * 0.8) * (0.65 + 0.35 * edgeFade);
+      ctx.fillStyle = goldMix > 0.7 ? '#fff3be' : strokeColor;
+      ctx.globalAlpha = clamp(arcAlpha * edgeFade, 0.2, 0.96);
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, dotR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Projected water surface landing reticle & expanding golden highlight ring
+    const persp = 0.65 + castPt.depth * 0.5;
+    if (inHighlight) {
+      // Expanding bright gold landing ring highlight
+      const ringCycle = (this.time * 1.95) % 1;
+      const expandRx = (12 + ringCycle * 28) * persp;
+      const expandRy = expandRx * 0.34;
+
+      ctx.strokeStyle = '#ffe484';
+      ctx.lineWidth = 2.2 * (1 - ringCycle * 0.45);
+      ctx.globalAlpha = (1 - ringCycle) * 0.92;
+      ctx.beginPath();
+      ctx.ellipse(castPt.x, castPt.y, expandRx, expandRy, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Secondary offset harmonic golden ring
+      const ringCycle2 = (ringCycle + 0.5) % 1;
+      const expandRx2 = (12 + ringCycle2 * 28) * persp;
+      ctx.lineWidth = 1.6 * (1 - ringCycle2 * 0.45);
+      ctx.globalAlpha = (1 - ringCycle2) * 0.68;
+      ctx.beginPath();
+      ctx.ellipse(castPt.x, castPt.y, expandRx2, expandRx2 * 0.34, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.globalAlpha = 1;
+    }
+
+    // Crisp core landing ring & center point at (castPt.x, castPt.y)
+    const coreRx = (inHighlight ? 12.5 : 8.5) * persp;
+    const coreRy = coreRx * 0.34;
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = inHighlight ? 2.2 : 1.6;
+    ctx.beginPath();
+    ctx.ellipse(castPt.x, castPt.y, coreRx, coreRy, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = inHighlight ? '#ffe484' : strokeColor;
+    ctx.beginPath();
+    ctx.ellipse(castPt.x, castPt.y, coreRx * 0.36, coreRy * 0.42, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
   }
 
   private drawBowLanternGlowPools(
@@ -2916,22 +3547,64 @@ export class FishingCanvas {
       });
     }
 
+    // Subtle antique-gold hot-streak glimmer at rod tip when flowStreak >= 3
+    if ((snap.flowStreak ?? 0) >= 3) {
+      const streakAmt = clamp(((snap.flowStreak ?? 0) - 2) / 5, 0.25, 1);
+      const pulse = 0.72 + 0.28 * Math.sin(this.time * 5.4);
+      const tipR = 11 + streakAmt * 8;
+      ctx.save();
+      ctx.shadowBlur = 0;
+      ctx.globalCompositeOperation = 'screen';
+      const tipGlow = ctx.createRadialGradient(geom.tipX, geom.tipY, 1, geom.tipX, geom.tipY, tipR);
+      tipGlow.addColorStop(0, `rgba(255, 236, 162, ${(0.34 * streakAmt * pulse).toFixed(3)})`);
+      tipGlow.addColorStop(1, 'rgba(255, 224, 128, 0)');
+      ctx.fillStyle = tipGlow;
+      ctx.beginPath();
+      ctx.arc(geom.tipX, geom.tipY, tipR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  // ===== Atmospheric Boss Encounter Crimson-Amber Vignette =====
+
+  private drawBossEncounterVignette(
+    ctx: CanvasRenderingContext2D,
+    snap: CanvasRenderSnapshot
+  ): void {
+    const phaseBoost =
+      snap.fight?.bossPhase === 3 ? 1.24 : snap.fight?.bossPhase === 2 ? 1.12 : 1.0;
+    const breath = snap.reduceFlash
+      ? 0.94 + 0.06 * Math.sin(this.time * 1.8)
+      : 0.86 + 0.14 * Math.sin(this.time * 3.1);
+    const alphaScale = (snap.reduceFlash ? 0.68 : 1.0) * phaseBoost * breath;
+
+    ctx.save();
+    const cx = this.width * 0.5;
+    const cy = this.height * 0.5;
+    const innerR = Math.min(this.width, this.height) * 0.34;
+    const outerR = Math.max(this.width, this.height) * 0.74;
+
+    const vig = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(0.58, `rgba(116, 22, 18, ${(0.1 * alphaScale).toFixed(3)})`);
+    vig.addColorStop(0.84, `rgba(168, 42, 24, ${(0.22 * alphaScale).toFixed(3)})`);
+    vig.addColorStop(1, `rgba(196, 76, 30, ${(0.31 * alphaScale).toFixed(3)})`);
+    ctx.fillStyle = vig;
+    ctx.fillRect(-36, -36, this.width + 72, this.height + 72);
     ctx.restore();
   }
 
   // ===== Antique Brass Phosphor Fish-Finder Sonar =====
 
-  private drawAntiqueBrassSonar(ctx: CanvasRenderingContext2D, snap: CanvasRenderSnapshot): void {
-    const isNarrow = this.width < 680;
-    const radius = isNarrow ? 42 : clamp(Math.round(this.width * 0.045), 48, 60);
-    const outerR = radius + 6;
-    const innerR = radius - 3;
-
-    // Desktop: bottom-left above dock. Narrow mobile: top-right below top HUD (never touches dock or rod).
-    const cx = isNarrow ? this.width - 14 - outerR : 20 + outerR;
-    const cy = isNarrow
-      ? clamp(98 + outerR, 76 + outerR, this.height - 130 - outerR)
-      : clamp(this.height - 132 - outerR, 92 + outerR, this.height - 118 - outerR);
+  private drawSonarScope(ctx: CanvasRenderingContext2D, snap: CanvasRenderSnapshot): void {
+    const layout = this.getSonarLayout();
+    const { isNarrow, cx, cy, radius, outerR, innerR } = layout;
+    const cooldown = clamp(snap.sonarCooldownRatio ?? 0, 0, 1);
+    const isReady = cooldown <= 0.001;
+    const readyPulse = 0.5 + 0.5 * Math.sin(this.time * 4.4);
 
     ctx.save();
 
@@ -3144,6 +3817,20 @@ export class FishingCanvas {
     ctx.fillText('中', cx - innerR * 0.78, cy - 2);
     ctx.fillText('深', cx - innerR * 0.58, cy + innerR * 0.42);
 
+    // Internal phosphor ping ripple when active ocean sonar wave is fired
+    if (this.sonarPingActive && this.sonarPingElapsed < 1.35) {
+      const localP = clamp(this.sonarPingElapsed / 1.35, 0, 1);
+      const pingR = 3 + localP * innerR * 1.05;
+      const pingAlpha = (1 - localP) * 0.85;
+      ctx.strokeStyle = this.sonarPingHasRare
+        ? `rgba(255, 232, 134, ${pingAlpha.toFixed(3)})`
+        : `rgba(126, 255, 214, ${pingAlpha.toFixed(3)})`;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(cx, cy, pingR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     // Center phosphor origin dot
     ctx.fillStyle = '#92ffd0';
     ctx.beginPath();
@@ -3175,21 +3862,78 @@ export class FishingCanvas {
 
     ctx.restore(); // end glass clip
 
-    // Small antique-brass nameplate badge at bottom rim showing sonar tier
-    const tagW = isNarrow ? 46 : 54;
-    const tagH = 14;
-    const tagX = Math.round(cx - tagW * 0.5);
+    // Subtle outer antique-brass recharge arc when recharging, or gentle ready halo when ready
+    if (!isReady) {
+      const arcR = outerR + 3.5;
+      const chargeFrac = clamp(1 - cooldown, 0.02, 1);
+      const startAng = -Math.PI * 0.5;
+      const endAng = startAng + chargeFrac * Math.PI * 2;
+
+      ctx.strokeStyle = 'rgba(24, 17, 10, 0.72)';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, arcR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(232, 194, 108, 0.92)';
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(cx, cy, arcR, startAng, endAng);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+
+      // Tiny gleaming leading brass bead along recharge ring
+      ctx.fillStyle = '#fff0b8';
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(endAng) * arcR, cy + Math.sin(endAng) * arcR, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.strokeStyle = `rgba(104, 240, 196, ${(0.18 + readyPulse * 0.24).toFixed(3)})`;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR + 2.8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Subtle ready pulse dot mounted on upper-right bezel when sonar ping is ready
+    if (isReady) {
+      const dotAng = -Math.PI * 0.24;
+      const dotX = cx + Math.cos(dotAng) * (outerR - 1.5);
+      const dotY = cy + Math.sin(dotAng) * (outerR - 1.5);
+      ctx.save();
+      ctx.fillStyle = `rgba(116, 248, 206, ${(0.22 + readyPulse * 0.34).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(dotX, dotY, 4.6 + readyPulse * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#8efad4';
+      ctx.beginPath();
+      ctx.arc(dotX, dotY, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f8fffc';
+      ctx.beginPath();
+      ctx.arc(dotX - 0.5, dotY - 0.5, 1.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Antique-brass nameplate badge at bottom rim showing clickable prompt when ready or tier while recharging
+    const caption = isReady ? '声呐·点按探测' : `声呐 Lv.${snap.sonarLevel}`;
+    ctx.font = `700 ${isNarrow ? 8.5 : 9}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const measuredW = Math.ceil(ctx.measureText(caption).width);
+    const tagW = Math.max(isNarrow ? 50 : 58, measuredW + 12);
+    const tagH = 15;
+    const tagX = Math.round(clamp(cx - tagW * 0.5, 8, this.width - tagW - 8));
     const tagY = Math.round(cy + outerR - 8);
-    ctx.fillStyle = 'rgba(24, 17, 11, 0.92)';
-    ctx.strokeStyle = 'rgba(214, 176, 102, 0.78)';
+    ctx.fillStyle = 'rgba(20, 14, 9, 0.94)';
+    ctx.strokeStyle = isReady ? 'rgba(126, 236, 194, 0.78)' : 'rgba(214, 176, 102, 0.78)';
     ctx.lineWidth = 1;
     ctx.fillRect(tagX, tagY, tagW, tagH);
     ctx.strokeRect(tagX, tagY, tagW, tagH);
-    ctx.font = '700 9px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#efd490';
-    ctx.fillText(`声呐 Lv.${snap.sonarLevel}`, Math.round(cx), Math.round(tagY + tagH * 0.5 + 0.5));
+    ctx.fillStyle = isReady ? '#d8faec' : '#efd490';
+    ctx.fillText(caption, Math.round(tagX + tagW * 0.5), Math.round(tagY + tagH * 0.5 + 0.5));
 
     ctx.restore();
   }
@@ -3353,6 +4097,14 @@ export class FishingCanvas {
       }
       const easeOut = 1 - Math.pow(1 - ring.life / ring.maxLife, 3);
       ring.radius = ring.maxRadius * easeOut;
+    }
+
+    for (let i = this.bossPhaseBursts.length - 1; i >= 0; i--) {
+      const burst = this.bossPhaseBursts[i];
+      burst.life += dt;
+      if (burst.life >= burst.maxLife) {
+        this.bossPhaseBursts.splice(i, 1);
+      }
     }
 
     for (const sh of this.shadows) {

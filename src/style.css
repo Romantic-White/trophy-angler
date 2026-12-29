@@ -3425,7 +3425,7 @@ body.reduce-flash .counter-banner {
   }
 
   .toast-container {
-    top: calc(96px + env(safe-area-inset-top, 0px));
+    top: calc(130px + env(safe-area-inset-top, 0px));
     right: 10px;
     left: 10px;
     align-items: center;
@@ -4047,5 +4047,1435 @@ body.reduce-flash .counter-banner {
   .time-tide-pill .tide-part,
   .time-tide-pill .pill-sep {
     display: none;
+  }
+}
+
+/* ==========================================================================
+   V2.0 Maritime Expansion · Porthole Portraits, Streak, Boss HUD, Galley,
+   Live Aquarium, Sovereign Bosses, Synergies, Tuning, Titles & Scenic Mode
+   ========================================================================== */
+
+/* Tabular numerals for new v2.0 numeric counters & badges */
+.streak-pill,
+.boss-record-row,
+.recipe-payout-badge,
+.aquarium-revenue-card,
+.aquarium-revenue-val,
+.essence-pill {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== 1. Pixel-Art Brass Porthole NPC Portrait Frame ===== */
+.npc-portrait-frame {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: radial-gradient(circle at 35% 30%, #2a2017 0%, #110c09 100%);
+  border: 2.5px solid var(--brass-main);
+  box-shadow:
+    0 3px 10px rgba(8, 6, 4, 0.48),
+    inset 0 0 0 1px rgba(232, 203, 136, 0.4);
+}
+
+.npc-portrait-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  box-shadow:
+    inset 0 2px 4px rgba(255, 244, 214, 0.24),
+    inset 0 -3px 6px rgba(8, 6, 4, 0.48);
+}
+
+.npc-portrait-frame.sm {
+  width: 42px;
+  height: 42px;
+  border-width: 2px;
+}
+
+.npc-portrait-frame.lg {
+  width: 64px;
+  height: 64px;
+  border-width: 3px;
+}
+
+.npc-portrait-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+/* ===== 2. Flow Streak Brass Pill (Side-Rail) ===== */
+.streak-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(64, 38, 18, 0.92) 0%, rgba(38, 22, 11, 0.94) 100%);
+  border: 1px solid rgba(226, 168, 64, 0.58);
+  box-shadow:
+    0 2px 10px rgba(10, 6, 3, 0.45),
+    inset 0 1px 0 rgba(255, 226, 164, 0.22);
+  color: #f6dcb0;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  transition: border-color 0.16s, background 0.16s, box-shadow 0.16s;
+}
+
+.streak-pill .ui-ico {
+  color: var(--amber-lantern);
+}
+
+.streak-pill.hot {
+  background: linear-gradient(180deg, rgba(108, 49, 18, 0.94) 0%, rgba(64, 26, 11, 0.96) 100%);
+  border-color: #eb9d42;
+  color: #ffebc7;
+  box-shadow:
+    0 3px 14px rgba(186, 94, 24, 0.42),
+    inset 0 1px 0 rgba(255, 232, 180, 0.34);
+}
+
+.streak-pill.hot .ui-ico {
+  color: #ffbe5c;
+}
+
+.streak-pill.blazing {
+  background: linear-gradient(
+    135deg,
+    rgba(146, 46, 26, 0.96) 0%,
+    rgba(182, 100, 22, 0.96) 54%,
+    rgba(116, 34, 18, 0.96) 100%
+  );
+  border-color: #f7df9d;
+  color: #fff6e0;
+  box-shadow:
+    0 4px 16px rgba(217, 94, 46, 0.54),
+    0 0 0 1px rgba(247, 223, 157, 0.32),
+    inset 0 1px 0 rgba(255, 248, 220, 0.48);
+  animation: streakBlazePulse 1.25s ease-in-out infinite alternate;
+}
+
+.streak-pill.blazing .ui-ico {
+  color: #fff0b8;
+}
+
+@keyframes streakBlazePulse {
+  from {
+    box-shadow:
+      0 3px 14px rgba(217, 94, 46, 0.44),
+      0 0 0 1px rgba(247, 223, 157, 0.24),
+      inset 0 1px 0 rgba(255, 248, 220, 0.4);
+  }
+  to {
+    box-shadow:
+      0 4px 20px rgba(236, 126, 46, 0.68),
+      0 0 0 1px rgba(255, 236, 178, 0.56),
+      inset 0 1px 0 rgba(255, 250, 228, 0.6);
+  }
+}
+
+/* ===== 3. 3-Phase Sea Sovereign Boss Fight HUD ===== */
+.fight-hud.is-boss {
+  width: min(520px, calc(100% - 24px));
+  background:
+    var(--teak-grain),
+    linear-gradient(180deg, rgba(46, 20, 18, 0.96) 0%, rgba(25, 16, 17, 0.97) 58%, rgba(15, 20, 26, 0.97) 100%);
+  border: 2px solid #d97a4a;
+  box-shadow:
+    0 16px 40px rgba(10, 4, 4, 0.78),
+    0 0 0 1px rgba(232, 203, 136, 0.38),
+    0 0 26px rgba(186, 52, 42, 0.32),
+    inset 0 1px 0 rgba(248, 220, 154, 0.36);
+}
+
+.fight-hud.is-boss .stamina-bar {
+  height: 13px;
+  border-color: rgba(232, 168, 92, 0.58);
+}
+
+.fight-hud.is-boss .stamina-fill {
+  background: linear-gradient(90deg, #8f1f1c 0%, #cf4832 42%, #e69c3c 78%, #f7df9d 100%);
+}
+
+.boss-title-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 5px 10px;
+  margin-bottom: 7px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(
+    90deg,
+    rgba(138, 34, 28, 0.8) 0%,
+    rgba(82, 34, 20, 0.74) 58%,
+    rgba(36, 24, 16, 0.82) 100%
+  );
+  border: 1px solid rgba(232, 186, 108, 0.56);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 186, 0.25);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: #fce9be;
+}
+
+.boss-title-strip .ui-ico {
+  color: var(--brass-bright);
+}
+
+.boss-phase-pips {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.boss-phase-pip,
+.boss-phase-pips > span,
+.boss-phase-pips > div {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 22px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: rgba(14, 10, 10, 0.72);
+  border: 1px solid rgba(201, 164, 92, 0.28);
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: rgba(215, 200, 176, 0.56);
+  transition: all 0.18s ease;
+}
+
+.boss-phase-pip.active,
+.boss-phase-pips > .active {
+  background: linear-gradient(180deg, rgba(196, 56, 44, 0.94) 0%, rgba(134, 28, 24, 0.96) 100%);
+  border-color: #f6dca0;
+  color: #fff7e4;
+  box-shadow:
+    0 0 12px rgba(224, 86, 58, 0.56),
+    inset 0 1px 0 rgba(255, 238, 198, 0.44);
+}
+
+.boss-phase-pip.done,
+.boss-phase-pip.cleared,
+.boss-phase-pip.passed,
+.boss-phase-pips > .done,
+.boss-phase-pips > .cleared,
+.boss-phase-pips > .passed {
+  background: linear-gradient(180deg, rgba(180, 134, 52, 0.34) 0%, rgba(112, 78, 26, 0.38) 100%);
+  border-color: rgba(232, 203, 136, 0.56);
+  color: var(--brass-bright);
+}
+
+.boss-stagger-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 6px 11px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(
+    90deg,
+    rgba(176, 118, 22, 0.96) 0%,
+    rgba(232, 178, 72, 0.98) 50%,
+    rgba(176, 118, 22, 0.96) 100%
+  );
+  border: 1.5px solid #fff3ca;
+  color: #201204;
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  box-shadow:
+    0 4px 18px rgba(226, 168, 64, 0.54),
+    inset 0 1px 0 rgba(255, 252, 235, 0.72);
+  animation: bossStaggerPulse 0.48s ease-in-out infinite alternate;
+}
+
+@keyframes bossStaggerPulse {
+  from {
+    transform: scale(1);
+    box-shadow:
+      0 4px 14px rgba(226, 168, 64, 0.42),
+      inset 0 1px 0 rgba(255, 252, 235, 0.65);
+  }
+  to {
+    transform: scale(1.015);
+    box-shadow:
+      0 5px 22px rgba(242, 198, 92, 0.72),
+      inset 0 1px 0 rgba(255, 254, 244, 0.85);
+  }
+}
+
+/* ===== 4. Harbor Galley & Diner Styles ===== */
+.galley-header-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 13px 15px;
+  margin-bottom: 13px;
+  border-radius: var(--radius-md);
+  background: var(--teak-grain), linear-gradient(155deg, #2b2017 0%, #1a2127 100%);
+  border: 1.5px solid var(--brass-main);
+  box-shadow:
+    0 6px 18px rgba(7, 6, 4, 0.44),
+    inset 0 1px 0 rgba(232, 203, 136, 0.22);
+  color: var(--text-main);
+}
+
+.galley-header-strip.parchment-surface {
+  background:
+    var(--parchment-grain),
+    linear-gradient(168deg, var(--parchment-light) 0%, var(--parchment-base) 56%, var(--parchment-aged) 100%);
+  border-color: var(--parchment-border);
+  color: var(--ink-espresso);
+}
+
+.galley-xp-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(11, 20, 26, 0.78);
+  border: 1px solid rgba(201, 164, 92, 0.34);
+  overflow: hidden;
+}
+
+.galley-xp-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #b88836 0%, #ebd08c 100%);
+  transition: width 0.25s ease;
+}
+
+.active-meal-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 13px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(
+    135deg,
+    rgba(34, 94, 68, 0.38) 0%,
+    rgba(36, 26, 17, 0.94) 56%,
+    rgba(64, 42, 18, 0.9) 100%
+  );
+  border: 1.5px solid var(--verdigris);
+  box-shadow:
+    0 5px 16px rgba(8, 18, 14, 0.42),
+    inset 0 1px 0 rgba(164, 244, 206, 0.24);
+  color: var(--text-main);
+  font-size: 12px;
+}
+
+.active-meal-banner .ui-ico {
+  color: var(--verdigris);
+}
+
+.recipe-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(295px, 1fr));
+  gap: 12px;
+}
+
+.recipe-card {
+  position: relative;
+  border-radius: var(--radius-md);
+  background:
+    var(--parchment-grain),
+    linear-gradient(168deg, var(--parchment-light) 0%, var(--parchment-base) 56%, var(--parchment-aged) 100%);
+  color: var(--ink-espresso);
+  border: 1.5px solid var(--parchment-border);
+  box-shadow:
+    0 5px 16px rgba(7, 6, 4, 0.36),
+    inset 0 0 0 1px rgba(255, 250, 240, 0.58),
+    inset 0 0 22px rgba(125, 95, 60, 0.1);
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s;
+}
+
+.recipe-card.cookable {
+  border-color: #b8842c;
+  box-shadow:
+    0 7px 20px rgba(8, 6, 4, 0.44),
+    0 0 0 1px rgba(232, 203, 136, 0.42),
+    inset 0 0 0 1.5px rgba(184, 132, 44, 0.34),
+    inset 0 0 24px rgba(184, 132, 44, 0.1);
+}
+
+.recipe-card.cookable:hover {
+  transform: translateY(-1px);
+  border-color: #966414;
+}
+
+.recipe-card.locked {
+  background: var(--parchment-grain), linear-gradient(168deg, #e5d8bf 0%, #d8c7a8 100%);
+  color: var(--ink-sepia);
+  border: 1.5px dashed rgba(125, 95, 60, 0.56);
+  opacity: 0.78;
+  box-shadow: inset 0 0 18px rgba(125, 95, 60, 0.12);
+}
+
+.recipe-card .btn-outline {
+  background: rgba(125, 95, 60, 0.1);
+  border-color: #967241;
+  color: var(--ink-espresso);
+}
+
+.recipe-card .btn-outline:hover:not(:disabled) {
+  background: rgba(125, 95, 60, 0.22);
+  border-color: #6b4e24;
+}
+
+.recipe-card .stat-chip {
+  background: rgba(125, 95, 60, 0.13);
+  border-color: rgba(125, 95, 60, 0.38);
+  color: var(--ink-espresso);
+}
+
+.recipe-card .flavor-line {
+  color: var(--ink-sepia);
+  border-left-color: #9c7746;
+}
+
+.recipe-card .num-hl {
+  color: #7c470b;
+}
+
+.recipe-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.recipe-name {
+  font-family: var(--font-display);
+  font-size: 15.5px;
+  font-weight: 900;
+  color: var(--ink-espresso);
+  line-height: 1.25;
+}
+
+.recipe-ribbon,
+.recipe-cat-ribbon {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid rgba(125, 95, 60, 0.42);
+  background: rgba(125, 95, 60, 0.14);
+  color: var(--ink-espresso);
+}
+
+.recipe-ribbon.cat-grill,
+.recipe-ribbon.grill,
+.recipe-cat-ribbon.cat-grill,
+.recipe-cat-ribbon.grill {
+  background: rgba(178, 72, 34, 0.16);
+  border-color: rgba(178, 72, 34, 0.46);
+  color: #8c2f10;
+}
+
+.recipe-ribbon.cat-stew,
+.recipe-ribbon.stew,
+.recipe-cat-ribbon.cat-stew,
+.recipe-cat-ribbon.stew {
+  background: rgba(168, 114, 24, 0.18);
+  border-color: rgba(168, 114, 24, 0.48);
+  color: #754a08;
+}
+
+.recipe-ribbon.cat-sashimi,
+.recipe-ribbon.sashimi,
+.recipe-cat-ribbon.cat-sashimi,
+.recipe-cat-ribbon.sashimi {
+  background: rgba(30, 108, 122, 0.15);
+  border-color: rgba(30, 108, 122, 0.44);
+  color: #16515e;
+}
+
+.recipe-ribbon.cat-feast,
+.recipe-ribbon.feast,
+.recipe-cat-ribbon.cat-feast,
+.recipe-cat-ribbon.feast {
+  background: linear-gradient(135deg, rgba(166, 50, 43, 0.2), rgba(184, 132, 36, 0.22));
+  border-color: rgba(166, 50, 43, 0.5);
+  color: #7d1e18;
+}
+
+.recipe-ingredients {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.recipe-ing-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(125, 95, 60, 0.12);
+  border: 1px solid rgba(125, 95, 60, 0.34);
+  color: var(--ink-espresso);
+}
+
+.recipe-ing-tag.ready,
+.recipe-ing-tag.has {
+  background: rgba(32, 118, 82, 0.14);
+  border-color: rgba(32, 118, 82, 0.44);
+  color: #145439;
+}
+
+.recipe-ing-tag.missing {
+  opacity: 0.72;
+  color: var(--ink-muted);
+}
+
+.recipe-ing-tag img {
+  width: 22px;
+  height: 16px;
+  object-fit: contain;
+}
+
+.recipe-payout-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 30%, #c89f4e 0%, #8e6926 78%);
+  border: 1px solid #f0d798;
+  color: #fff8e8;
+  font-size: 11.5px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.recipe-meal-box,
+.recipe-buff-box {
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  background: rgba(32, 112, 78, 0.1);
+  border: 1px solid rgba(32, 112, 78, 0.36);
+  color: #175239;
+  font-size: 11.5px;
+  line-height: 1.45;
+  font-weight: 700;
+}
+
+.recipe-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 7px;
+  border-top: 1px solid rgba(125, 95, 60, 0.24);
+}
+
+.recipe-actions > button {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  font-size: 12px;
+}
+
+.recipe-actions > button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  filter: saturate(0.55);
+}
+
+/* ===== 5. Live Interactive Maritime Aquarium Styles ===== */
+.aquarium-stage-wrap {
+  position: relative;
+  width: 100%;
+  height: 320px;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  margin-bottom: 13px;
+  background: linear-gradient(180deg, #0b1b26 0%, #07121a 100%);
+  border: 3px solid var(--brass-main);
+  box-shadow:
+    0 14px 36px rgba(5, 8, 12, 0.72),
+    0 0 0 4px #1d1510,
+    0 0 0 5.5px rgba(201, 164, 92, 0.44),
+    inset 0 0 0 2px rgba(178, 232, 242, 0.18),
+    inset 0 12px 28px rgba(4, 12, 18, 0.55);
+}
+
+/* Inner glass bevel sheen */
+.aquarium-stage-wrap::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: calc(var(--radius-lg) - 3px);
+  pointer-events: none;
+  z-index: 3;
+  box-shadow:
+    inset 0 1px 0 rgba(214, 248, 255, 0.34),
+    inset 0 0 18px rgba(6, 16, 24, 0.5),
+    inset 0 -10px 22px rgba(4, 10, 16, 0.44);
+}
+
+/* Four subtle antique-brass corner rivets */
+.aquarium-stage-wrap::after {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  pointer-events: none;
+  z-index: 4;
+  background:
+    radial-gradient(circle 3.5px at 4px 4px, #f2d99a 0%, #a68240 62%, #3a270d 100%),
+    radial-gradient(circle 3.5px at calc(100% - 4px) 4px, #f2d99a 0%, #a68240 62%, #3a270d 100%),
+    radial-gradient(circle 3.5px at 4px calc(100% - 4px), #f2d99a 0%, #a68240 62%, #3a270d 100%),
+    radial-gradient(circle 3.5px at calc(100% - 4px) calc(100% - 4px), #f2d99a 0%, #a68240 62%, #3a270d 100%);
+  opacity: 0.72;
+}
+
+.aquarium-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.aquarium-overlay-bar {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 11px;
+  border-radius: var(--radius-sm);
+  background: rgba(11, 20, 26, 0.76);
+  backdrop-filter: blur(4px);
+  border: 1px solid rgba(201, 164, 92, 0.44);
+  box-shadow: 0 4px 14px rgba(4, 8, 12, 0.5);
+  color: var(--text-main);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.aquarium-overlay-bar.top {
+  top: 10px;
+  bottom: auto;
+}
+
+.aquarium-theme-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.aquarium-theme-chips button,
+.aquarium-theme-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(243, 234, 216, 0.05);
+  border: 1px solid rgba(201, 164, 92, 0.28);
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 700;
+  transition: all 0.14s ease;
+}
+
+.aquarium-theme-chips button:hover,
+.aquarium-theme-chip:hover {
+  border-color: var(--brass-main);
+  color: var(--text-main);
+}
+
+.aquarium-theme-chips button.active,
+.aquarium-theme-chip.active {
+  background: linear-gradient(180deg, #ebd08c 0%, #c79a42 100%);
+  border-color: #f7e4b3;
+  color: #1c1308;
+  box-shadow: 0 2px 8px rgba(8, 6, 4, 0.36);
+}
+
+.aquarium-revenue-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 15px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-md);
+  background: var(--teak-grain), linear-gradient(155deg, #271e16 0%, #14222c 100%);
+  border: 1.5px solid var(--brass-main);
+  box-shadow:
+    0 6px 18px rgba(6, 9, 12, 0.44),
+    inset 0 1px 0 rgba(232, 203, 136, 0.22);
+}
+
+.aquarium-revenue-val {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 900;
+  color: var(--brass-bright);
+}
+
+.aquarium-roster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.aquarium-fish-chip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 10px;
+  border-radius: var(--radius-md);
+  background: var(--teak-grain), linear-gradient(180deg, #221b15 0%, #13212a 100%);
+  border: 1.5px solid var(--brass-border);
+  box-shadow: 0 4px 12px rgba(6, 8, 10, 0.36);
+  transition: border-color 0.14s, transform 0.14s;
+}
+
+.aquarium-fish-chip:hover:not(.empty) {
+  border-color: var(--brass-bright);
+  transform: translateY(-1px);
+}
+
+.aquarium-fish-chip.selected,
+.aquarium-fish-chip.active {
+  border-color: var(--compass-teal);
+  box-shadow: 0 4px 14px rgba(88, 184, 200, 0.26);
+}
+
+.aquarium-fish-chip.empty {
+  justify-content: center;
+  min-height: 58px;
+  border-style: dashed;
+  border-color: rgba(201, 164, 92, 0.24);
+  background: rgba(13, 22, 29, 0.56);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  opacity: 0.74;
+}
+
+.aquarium-fish-chip img {
+  width: 48px;
+  height: 36px;
+  object-fit: contain;
+  flex-shrink: 0;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: radial-gradient(circle at 50% 50%, #1b3444 0%, #0d1a23 100%);
+  border: 1px solid rgba(201, 164, 92, 0.24);
+}
+
+/* ===== 6. Seven Seas Sovereign Boss Log Styles ===== */
+.boss-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 13px;
+}
+
+.boss-card {
+  position: relative;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background:
+    var(--teak-grain),
+    linear-gradient(165deg, #2b1d17 0%, #191415 52%, #111c24 100%);
+  border: 1.5px solid rgba(201, 134, 82, 0.54);
+  box-shadow:
+    0 8px 24px rgba(6, 5, 5, 0.54),
+    inset 0 1px 0 rgba(232, 203, 136, 0.22);
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--text-main);
+  transition: border-color 0.16s, transform 0.16s;
+}
+
+.boss-card:hover {
+  border-color: var(--brass-main);
+}
+
+.boss-card.defeated {
+  border-color: var(--brass-bright);
+  background:
+    var(--teak-grain),
+    linear-gradient(165deg, #342518 0%, #1e1a16 52%, #13222b 100%);
+  box-shadow:
+    0 8px 26px rgba(6, 5, 5, 0.58),
+    0 0 0 1px rgba(232, 203, 136, 0.26),
+    inset 0 1px 0 rgba(248, 224, 160, 0.32);
+}
+
+.boss-card.locked {
+  opacity: 0.72;
+  border-style: dashed;
+  border-color: rgba(201, 164, 92, 0.3);
+}
+
+.boss-card-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.boss-sprite-stage {
+  width: 92px;
+  height: 68px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  background: radial-gradient(circle at 50% 48%, rgba(166, 50, 43, 0.28) 0%, #101d26 72%, #0a1218 100%);
+  border: 1.5px solid rgba(201, 164, 92, 0.45);
+  box-shadow: inset 0 4px 14px rgba(0, 0, 0, 0.55);
+}
+
+.boss-card.defeated .boss-sprite-stage {
+  background: radial-gradient(circle at 50% 48%, rgba(226, 168, 64, 0.26) 0%, #12242e 72%, #0b161d 100%);
+  border-color: var(--brass-main);
+}
+
+.boss-sprite-stage img {
+  max-width: 90%;
+  max-height: 58px;
+  object-fit: contain;
+}
+
+.boss-card-name {
+  font-family: var(--font-display);
+  font-size: 15.5px;
+  font-weight: 900;
+  color: var(--brass-bright);
+  line-height: 1.25;
+}
+
+.boss-epithet-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(166, 50, 43, 0.28);
+  border: 1px solid rgba(224, 108, 92, 0.55);
+  color: #ffd9cc;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.boss-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: rgba(11, 20, 26, 0.78);
+  border: 1px solid rgba(201, 164, 92, 0.26);
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.boss-checklist ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.boss-check-row,
+.boss-check-item,
+.boss-checklist li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.4;
+}
+
+.boss-check-row.met,
+.boss-check-item.met,
+.boss-checklist .met,
+.boss-checklist .ok,
+.boss-checklist .done {
+  color: #9bf2c9;
+  font-weight: 700;
+}
+
+.boss-check-row.unmet,
+.boss-check-item.unmet,
+.boss-checklist .unmet,
+.boss-checklist .dim {
+  color: var(--text-muted);
+}
+
+.boss-check-dot,
+.check-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: rgba(146, 133, 112, 0.46);
+  border: 1px solid rgba(191, 179, 156, 0.34);
+}
+
+.boss-check-dot.met,
+.check-dot.met,
+.met .boss-check-dot,
+.met .check-dot,
+.ok .boss-check-dot,
+.ok .check-dot {
+  background: var(--verdigris);
+  border-color: #a8f4cf;
+  box-shadow: 0 0 6px rgba(72, 199, 142, 0.65);
+}
+
+.boss-relic-box {
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background:
+    var(--parchment-grain),
+    linear-gradient(166deg, #f3ead8 0%, #e6d7ba 100%);
+  border: 1.5px solid var(--parchment-border);
+  box-shadow: inset 0 0 0 1px rgba(255, 250, 240, 0.45);
+  color: var(--ink-espresso);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.boss-card:not(.defeated) .boss-relic-box:not(.active):not(.unlocked) {
+  background: rgba(20, 17, 15, 0.72);
+  border: 1px dashed rgba(201, 164, 92, 0.34);
+  box-shadow: none;
+  color: var(--text-muted);
+}
+
+.boss-card.defeated .boss-relic-box,
+.boss-relic-box.active,
+.boss-relic-box.unlocked {
+  border-color: #b8842c;
+  box-shadow:
+    0 3px 10px rgba(8, 6, 4, 0.3),
+    inset 0 0 0 1px rgba(255, 250, 236, 0.58);
+}
+
+.boss-relic-box .num-hl {
+  color: #7c470b;
+}
+
+.boss-card:not(.defeated) .boss-relic-box:not(.active):not(.unlocked) .num-hl {
+  color: var(--brass-bright);
+}
+
+/* ===== 7. Gear Synergies & Master Chen Tackle Tuning Styles ===== */
+.synergy-strip {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 13px;
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, rgba(16, 27, 35, 0.9) 0%, rgba(12, 20, 26, 0.94) 100%);
+  border: 1px solid var(--brass-border);
+  box-shadow: inset 0 1px 0 rgba(232, 203, 136, 0.12);
+}
+
+.synergy-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(243, 234, 216, 0.04);
+  border: 1px solid rgba(201, 164, 92, 0.24);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  transition: all 0.15s ease;
+}
+
+.synergy-badge .ui-ico {
+  opacity: 0.65;
+}
+
+.synergy-badge.active {
+  background: linear-gradient(135deg, rgba(201, 164, 92, 0.22) 0%, rgba(28, 56, 66, 0.64) 100%);
+  border-color: var(--synergy-accent, var(--brass-bright));
+  color: var(--text-main);
+  box-shadow:
+    0 3px 12px rgba(8, 12, 16, 0.42),
+    inset 0 1px 0 rgba(248, 224, 160, 0.28);
+}
+
+.synergy-badge.active .ui-ico {
+  opacity: 1;
+  color: var(--synergy-accent, var(--brass-bright));
+}
+
+.tuning-bench-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 13px 15px;
+  margin: 12px 0 14px;
+  border-radius: var(--radius-md);
+  background:
+    var(--teak-grain),
+    linear-gradient(155deg, #2d2117 0%, #1a191a 55%, #13222b 100%);
+  border: 1.5px solid var(--brass-main);
+  box-shadow:
+    0 7px 20px rgba(7, 6, 4, 0.46),
+    inset 0 1px 0 rgba(232, 203, 136, 0.26);
+}
+
+.essence-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 34, 42, 0.88);
+  border: 1px solid rgba(88, 184, 200, 0.52);
+  color: #9de8f2;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.tuning-roll-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(135deg, rgba(201, 164, 92, 0.2) 0%, rgba(16, 28, 36, 0.9) 100%);
+  border: 1.5px solid var(--tuning-accent, var(--brass-bright));
+  box-shadow:
+    0 2px 10px rgba(6, 8, 10, 0.36),
+    inset 0 1px 0 rgba(255, 240, 200, 0.2);
+  color: var(--brass-bright);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+}
+
+.tuning-roll-badge.rare {
+  border-color: #63cfe0;
+  color: #9fe8f5;
+}
+
+.tuning-roll-badge.epic {
+  border-color: #e8a44f;
+  color: #f8d493;
+}
+
+.tuning-roll-badge.legendary {
+  border-color: #d9a0ff;
+  background: linear-gradient(135deg, rgba(148, 86, 212, 0.28) 0%, rgba(196, 138, 42, 0.22) 100%);
+  color: #f6e4ff;
+  box-shadow: 0 3px 14px rgba(181, 126, 220, 0.34);
+}
+
+.tuning-roll-badge.empty {
+  border-style: dashed;
+  border-color: rgba(201, 164, 92, 0.34);
+  background: rgba(14, 20, 25, 0.65);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-weight: 700;
+}
+
+/* ===== 8. Equipped Title Badge & Selector ===== */
+.title-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, rgba(201, 164, 92, 0.22) 0%, rgba(128, 92, 34, 0.16) 100%);
+  border: 1px solid rgba(232, 203, 136, 0.52);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.24);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--brass-bright);
+  white-space: nowrap;
+  line-height: 1.3;
+}
+
+.rank-pill .title-tag {
+  padding: 1px 6px;
+  font-size: 10px;
+  border-color: rgba(232, 203, 136, 0.4);
+}
+
+.title-select-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(243, 234, 216, 0.06);
+  border: 1px solid var(--brass-border);
+  color: var(--text-dim);
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.title-select-btn:hover {
+  border-color: var(--brass-bright);
+  color: var(--brass-bright);
+  background: rgba(201, 164, 92, 0.14);
+}
+
+.title-select-btn.active,
+.title-select-btn.equipped {
+  background: linear-gradient(180deg, #ebd08c 0%, #c79a42 60%, #9f7324 100%);
+  border-color: #f7e4b3;
+  color: #1c1308;
+  box-shadow:
+    0 2px 8px rgba(8, 6, 4, 0.36),
+    inset 0 1px 0 rgba(255, 250, 230, 0.55);
+}
+
+/* ===== 9. Scenic Photo / Hide-HUD Mode ===== */
+.top-hud,
+.side-rail,
+.bottom-dock,
+.toast-container {
+  transition: opacity 0.28s ease;
+}
+
+body.scenic-mode .top-hud,
+body.scenic-mode .side-rail,
+body.scenic-mode .bottom-dock,
+body.scenic-mode .toast-container {
+  opacity: 0;
+  pointer-events: none;
+}
+
+body.scenic-mode .top-hud > *,
+body.scenic-mode .side-rail > *,
+body.scenic-mode .bottom-dock > * {
+  pointer-events: none;
+}
+
+.scenic-exit-btn {
+  position: fixed;
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(17, 13, 10, 0.62);
+  backdrop-filter: blur(4px);
+  border: 1px solid rgba(201, 164, 92, 0.45);
+  box-shadow: 0 4px 16px rgba(5, 8, 12, 0.45);
+  color: rgba(243, 234, 216, 0.88);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(6px);
+  transition: opacity 0.24s ease, transform 0.24s ease, border-color 0.14s, background 0.14s;
+}
+
+body.scenic-mode .scenic-exit-btn {
+  opacity: 0.74;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+body.scenic-mode .scenic-exit-btn:hover,
+body.scenic-mode .scenic-exit-btn:focus-visible {
+  opacity: 1;
+  background: rgba(26, 20, 15, 0.92);
+  border-color: var(--brass-bright);
+  color: var(--brass-bright);
+}
+
+/* ===== V2.0 Accessibility: Reduce Flash & Reduced Motion ===== */
+body.reduce-flash .streak-pill.blazing,
+body.reduce-flash .boss-stagger-banner {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .streak-pill.blazing,
+  .boss-stagger-banner {
+    animation: none !important;
+  }
+
+  .top-hud,
+  .side-rail,
+  .bottom-dock,
+  .toast-container,
+  .scenic-exit-btn {
+    transition: none !important;
+  }
+}
+
+/* ===== 10. V2.0 Responsive Rules (Mobile Portrait & Landscape) ===== */
+@media (max-width: 720px) {
+  .npc-portrait-frame {
+    width: 48px;
+    height: 48px;
+  }
+
+  .streak-pill {
+    padding: 3px 8px;
+    font-size: 10.5px;
+  }
+
+  .fight-hud.is-boss {
+    width: calc(100% - 20px);
+    padding: 8px 10px;
+  }
+
+  .boss-title-strip {
+    padding: 4px 8px;
+    margin-bottom: 5px;
+    font-size: 11px;
+  }
+
+  .boss-phase-pips {
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+
+  .boss-phase-pip,
+  .boss-phase-pips > span,
+  .boss-phase-pips > div {
+    min-height: 20px;
+    padding: 2px 4px;
+    font-size: 10px;
+  }
+
+  .boss-stagger-banner {
+    padding: 5px 8px;
+    margin-bottom: 6px;
+    font-size: 11.5px;
+  }
+
+  .galley-header-strip,
+  .tuning-bench-card {
+    padding: 11px 12px;
+    gap: 9px;
+  }
+
+  .active-meal-banner {
+    padding: 8px 11px;
+    gap: 7px;
+  }
+
+  .recipe-grid,
+  .boss-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .aquarium-stage-wrap {
+    height: 220px;
+    border-radius: var(--radius-md);
+    margin-bottom: 10px;
+  }
+
+  .aquarium-stage-wrap::before {
+    border-radius: calc(var(--radius-md) - 3px);
+  }
+
+  .aquarium-overlay-bar {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    padding: 5px 8px;
+    font-size: 10.5px;
+  }
+
+  .aquarium-revenue-card {
+    padding: 10px 12px;
+    gap: 9px;
+  }
+
+  .aquarium-roster-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+
+  .boss-sprite-stage {
+    width: 78px;
+    height: 58px;
+  }
+
+  .synergy-strip {
+    padding: 7px 9px;
+    gap: 6px;
+  }
+}
+
+@media (max-width: 440px) {
+  .npc-portrait-frame {
+    width: 44px;
+    height: 44px;
+  }
+
+  .aquarium-roster-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .recipe-actions {
+    flex-wrap: wrap;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .npc-portrait-frame {
+    width: 46px;
+    height: 46px;
+  }
+
+  .streak-pill {
+    padding: 3px 8px;
+    font-size: 10.5px;
+  }
+
+  .fight-hud.is-boss {
+    width: min(440px, calc(100vw - 24px));
+    padding: 6px 10px;
+  }
+
+  .boss-title-strip {
+    padding: 3px 8px;
+    margin-bottom: 4px;
+    font-size: 11px;
+  }
+
+  .boss-phase-pips {
+    gap: 4px;
+    margin-bottom: 4px;
+  }
+
+  .boss-phase-pip,
+  .boss-phase-pips > span,
+  .boss-phase-pips > div {
+    min-height: 18px;
+    padding: 2px 5px;
+    font-size: 10px;
+  }
+
+  .boss-stagger-banner {
+    padding: 4px 8px;
+    margin-bottom: 4px;
+    font-size: 11px;
+  }
+
+  .aquarium-stage-wrap {
+    height: 200px;
+    border-radius: var(--radius-md);
+    margin-bottom: 9px;
+  }
+
+  .aquarium-stage-wrap::before {
+    border-radius: calc(var(--radius-md) - 3px);
+  }
+
+  .aquarium-overlay-bar {
+    left: 8px;
+    right: 8px;
+    bottom: 7px;
+    padding: 4px 9px;
+    font-size: 10.5px;
+  }
+
+  .aquarium-roster-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 7px;
+  }
+
+  .recipe-grid,
+  .boss-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 9px;
+  }
+
+  .scenic-exit-btn {
+    right: calc(10px + env(safe-area-inset-right, 0px));
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    padding: 5px 10px;
+    font-size: 10.5px;
   }
 }

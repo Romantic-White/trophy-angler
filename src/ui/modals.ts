@@ -14,6 +14,7 @@ import {
   FISH_MAP,
   FISH_SPECIES,
   FISHING_STYLE_META,
+  GEAR_SYNERGIES,
   GRADE_ORDER,
   HARBOR_NPCS,
   LINE_MAP,
@@ -25,8 +26,10 @@ import {
   REELS,
   ROD_MAP,
   RODS,
+  SEA_BOSS_MAP,
   SEA_MAP,
   SEAS,
+  TACKLE_TUNING_MAP,
   TIME_OF_DAY_META,
   getStarScoreTier
 } from '../data/gameData';
@@ -49,6 +52,7 @@ import {
 import { getFishAssetUrl } from '../utils/fishArt';
 import { isFullscreenActive, isFullscreenSupported } from '../utils/fullscreen';
 import { computeGearPower } from '../utils/storage';
+import { renderAquariumTabContent } from './galleyAquariumModals';
 import { IconName, icon, npcPortraitSvg } from './icons';
 
 export type ActiveModalType =
@@ -69,7 +73,7 @@ export type ActiveModalType =
   | 'intro'
   | 'tournament_result';
 
-export type HallTab = 'codex' | 'wall' | 'star' | 'top50';
+export type HallTab = 'codex' | 'aquarium' | 'wall' | 'star' | 'top50';
 
 export type WorkshopTab = 'loadout' | 'boat' | 'chests' | 'supplies';
 
@@ -143,8 +147,20 @@ const VALID_ICON_NAMES = new Set<IconName>([
   'medal',
   'scroll',
   'clock',
-  'sliders'
+  'sliders',
+  'chef',
+  'aquarium',
+  'boss',
+  'synergy',
+  'eye',
+  'eyeOff'
 ]);
+
+const TUNING_RARITY_LABELS: Record<'rare' | 'epic' | 'legendary', string> = {
+  rare: '精良调校',
+  epic: '名匠调校',
+  legendary: '传说调校'
+};
 
 function resolveIconName(rawKey: string, fallback: IconName = 'sparkle'): IconName {
   const mapped = ICON_ALIASES[rawKey] ?? rawKey;
@@ -1041,7 +1057,8 @@ export function renderHallModal(
   ctrl: GameController,
   tab: HallTab,
   codexSeaFilter: SeaId | 'all' = 'all',
-  codexSearch = ''
+  codexSearch = '',
+  inspectedAquariumUid: string | null = null
 ): string {
   const s = ctrl.state;
   const discoveredCount = Object.keys(s.codex).length;
@@ -1219,6 +1236,8 @@ export function renderHallModal(
             </div>`
       }
     `;
+  } else if (tab === 'aquarium') {
+    content = renderAquariumTabContent(ctrl, inspectedAquariumUid);
   } else if (tab === 'wall') {
     content =
       s.trophyWall.length === 0
@@ -1232,6 +1251,7 @@ export function renderHallModal(
                 if (!sp) return '';
                 const gm = FISH_GRADES[rec.grade || 'R'];
                 const rm = RARITIES[rec.rarity];
+                const alreadyInTank = s.aquarium.tankFish.some((f) => f.uid === rec.uid);
                 return `
                   <div class="livewell-card" style="--card-border:${gm.border};--card-glow:${rm.glow};">
                     <div class="livewell-card-top">
@@ -1253,11 +1273,18 @@ export function renderHallModal(
                     <div style="font-size:11px;color:var(--text-muted);">
                       ${escapeHtml(SEA_MAP[rec.seaId].name)} · 遇口率 ${rec.dropRatePct.toFixed(2)}%
                     </div>
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:auto;padding-top:4px;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:auto;padding-top:4px;flex-wrap:wrap;">
                       <button class="btn-subtle-link" data-action="poster-record" data-uid="${rec.uid}">
                         ${icon('camera', 11)} 标本图
                       </button>
-                      <button class="btn-danger" style="padding:5px 8px;font-size:11px;" data-action="remove-wall" data-uid="${rec.uid}">撤下</button>
+                      <div style="display:flex;align-items:center;gap:5px;">
+                        ${
+                          !alreadyInTank
+                            ? `<button class="btn-outline" style="padding:5px 8px;font-size:11px;" data-action="add-record-aquarium" data-uid="${rec.uid}">${icon('aquarium', 11)} 入缸</button>`
+                            : ''
+                        }
+                        <button class="btn-danger" style="padding:5px 8px;font-size:11px;" data-action="remove-wall" data-uid="${rec.uid}">撤下</button>
+                      </div>
                     </div>
                   </div>
                 `;
@@ -1362,6 +1389,7 @@ export function renderHallModal(
           <button class="tab-btn ${tab === 'codex' ? 'active' : ''}" data-action="hall-tab" data-tab="codex">
             ${icon('book', 14)} 博物鱼图鉴 (${discoveredCount}/${FISH_SPECIES.length})
           </button>
+          <button class="tab-btn ${tab === 'aquarium' ? 'active' : ''}" data-action="hall-tab" data-tab="aquarium">${icon('aquarium', 14)} 活体水族馆 (${s.aquarium.tankFish.length}/12)</button>
           <button class="tab-btn ${tab === 'wall' ? 'active' : ''}" data-action="hall-tab" data-tab="wall">
             ${icon('trophy', 14)} 标本陈列墙 (${s.trophyWall.length}/${TROPHY_WALL_MAX})
           </button>
@@ -1485,6 +1513,12 @@ export function renderWorkshopModal(
     if (stats.counterBonus > 0)
       perksActive.push(`压竿反制 +${Math.round(stats.counterBonus * 100)}%`);
 
+    const activeSynergies = ctrl.getActiveSynergies();
+    const activeSynergyIds = new Set(activeSynergies.map((syn) => syn.id));
+    const activeTuning = s.tackleTuning ? TACKLE_TUNING_MAP[s.tackleTuning] : null;
+    const tuningCost = ctrl.getTackleTuningCost();
+    const canAffordTuning = s.coins >= tuningCost.coins && (s.essence || 0) >= tuningCost.essence;
+
     content = `
       <div class="harbor-greeting">
         ${npcPortraitSvg('master_chen')}
@@ -1506,6 +1540,76 @@ export function renderWorkshopModal(
         <div class="loadout-stat"><span>${icon('sparkle', 12)} 幸运倍率</span><b>×${stats.rarityLuck.toFixed(2)}</b></div>
         <div class="loadout-stat"><span>${icon('flame', 12)} 爆气充能</span><b>×${stats.furyGain.toFixed(2)}</b></div>
       </div>
+
+      <div class="synergy-strip">
+        <div style="flex:1 0 100%;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:2px;">
+          <span style="display:inline-flex;align-items:center;gap:5px;font-family:var(--font-display);font-size:12.5px;font-weight:900;color:var(--brass-bright);">
+            ${icon('synergy', 13)} 装备流派共鸣（${activeSynergies.length}/${GEAR_SYNERGIES.length} 已激活）
+          </span>
+          <span style="font-size:11px;color:var(--text-muted);">悬停查看激活条件与连携效果</span>
+        </div>
+        ${GEAR_SYNERGIES.map((syn) => {
+          const isActive = activeSynergyIds.has(syn.id);
+          const tooltip = `${syn.name}（${syn.tag}）\n条件：${syn.requirementDesc}\n效果：${syn.effectDesc}`;
+          return `
+            <span
+              class="synergy-badge ${isActive ? 'active' : ''}"
+              style="--synergy-accent:${syn.accent};"
+              title="${escapeHtml(tooltip)}"
+            >
+              ${icon(isActive ? 'check' : 'synergy', 12)}
+              <span>${escapeHtml(syn.name)}</span>
+              <span style="font-size:10px;opacity:0.78;">${escapeHtml(syn.tag)}</span>
+            </span>
+          `;
+        }).join('')}
+        ${
+          activeSynergies.length > 0
+            ? `<div style="flex:1 0 100%;padding-top:6px;margin-top:2px;border-top:1px solid rgba(201,164,92,0.18);font-size:11.5px;line-height:1.48;color:var(--text-dim);display:flex;flex-direction:column;gap:3px;">
+                 ${activeSynergies
+                   .map(
+                     (syn) =>
+                       `<div><strong style="color:${syn.accent};">${escapeHtml(syn.name)}：</strong>${highlightStatNums(
+                         syn.effectDesc
+                       )}</div>`
+                   )
+                   .join('')}
+               </div>`
+            : ''
+        }
+      </div>
+
+      <div class="tuning-bench-card">
+        <div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:6px;">
+          <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;">
+            <span style="display:inline-flex;align-items:center;gap:6px;font-family:var(--font-display);font-size:14px;font-weight:900;color:var(--brass-bright);">
+              ${icon('workshop', 14)} 陈师傅手作调校台
+            </span>
+            ${
+              activeTuning
+                ? `<span class="tuning-roll-badge ${activeTuning.rarity}" style="--tuning-accent:${activeTuning.accent};">
+                     ${icon('sparkle', 12)} ${escapeHtml(activeTuning.name)}
+                     <span style="font-family:var(--font-sans);font-size:10.5px;opacity:0.84;">· ${TUNING_RARITY_LABELS[activeTuning.rarity]}</span>
+                   </span>`
+                : `<span class="tuning-roll-badge empty">尚未调校</span>`
+            }
+          </div>
+          <div style="font-size:12px;line-height:1.45;color:${activeTuning ? 'var(--text-main)' : 'var(--text-dim)'};">
+            ${
+              activeTuning
+                ? highlightStatNums(activeTuning.effectDesc)
+                : '消耗渔币与精粹，由陈师傅为整套出钓线组施加 1 条手作调校词条（重调将替换为新词条）。'
+            }
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0;">
+          <span class="num-val" style="font-size:11px;color:var(--text-dim);">
+            单次调校：${tuningCost.coins} 渔币 · ${tuningCost.essence} 精粹
+          </span>
+          <button class="${canAffordTuning ? 'btn-gold' : 'btn-outline btn-muted-cost'} num-val" data-action="roll-tuning">${icon('workshop', 13)} 匠心调校 (${tuningCost.coins}币 · ${tuningCost.essence}精粹)</button>
+        </div>
+      </div>
+
       ${
         perksActive.length > 0
           ? `<div class="buff-list" style="margin-bottom:12px;">
@@ -1807,6 +1911,9 @@ export function renderWorkshopModal(
             <span class="stat-chip tone-gold" style="margin-left:4px;font-family:var(--font-sans);">
               ${icon('coin', 12)} <span id="workshop-coins-val" class="num-val">${s.coins.toLocaleString()}</span>
             </span>
+            <span class="essence-pill" style="font-family:var(--font-sans);">
+              ${icon('sparkle', 12)} 精粹 <span id="workshop-essence-val" class="num-val">${s.essence}</span>
+            </span>
           </div>
           <button class="modal-close-btn" data-action="close-modal" aria-label="关闭">${icon('close', 16)}</button>
         </div>
@@ -1840,13 +1947,16 @@ export function renderAppraisalModal(
   alreadyMounted: boolean,
   autoCloseSec: number | null,
   isReviewMode = false,
-  marketLabel: string | null = null
+  marketLabel: string | null = null,
+  alreadyInAquarium = false
 ): string {
   const sp = FISH_MAP[record.fishId];
   const rm = RARITIES[record.rarity];
   const gm = FISH_GRADES[record.grade || 'R'];
   const sf = record.starFish;
   const sfTier = sf ? getStarScoreTier(sf.score) : null;
+  const bossCfg = record.bossId ? SEA_BOSS_MAP[record.bossId] : null;
+  const bossTitleText = record.bossTitle || bossCfg?.name || '';
   const timeLabel = record.timeOfDay ? TIME_OF_DAY_META[record.timeOfDay].name : '';
   const totalSellCoins = record.valueCoins + (sf ? sf.valueCoins : 0);
 
@@ -1928,6 +2038,26 @@ export function renderAppraisalModal(
                 : ''
             }
 
+            ${
+              bossTitleText
+                ? `<div style="margin:0 0 12px;padding:11px 14px;border-radius:var(--radius-sm);background:linear-gradient(135deg,#6f1a19 0%,#3a1014 58%,#221113 100%);border:1.5px solid #e8cb88;box-shadow:0 4px 16px rgba(111,26,25,0.42),inset 0 1px 0 rgba(255,232,175,0.34);color:#fbf0d6;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;">
+                     <div style="min-width:0;display:flex;flex-direction:column;gap:3px;">
+                       <div style="display:inline-flex;align-items:center;gap:6px;font-family:var(--font-display);font-size:13.5px;font-weight:900;letter-spacing:0.04em;color:#f5d58c;">
+                         ${icon('boss', 15)} 七海霸主猎获特证 · ${escapeHtml(bossTitleText)}
+                       </div>
+                       ${
+                         bossCfg
+                           ? `<div style="font-size:11.5px;color:rgba(251,240,214,0.88);line-height:1.4;">
+                                ${escapeHtml(bossCfg.epithet)} · 海主遗物「${escapeHtml(bossCfg.relicName)}」已铭刻入档
+                              </div>`
+                           : ''
+                       }
+                     </div>
+                     <span class="wax-seal" style="flex-shrink:0;">霸主特证</span>
+                   </div>`
+                : ''
+            }
+
             <div class="metrics-4">
               <div class="metric-box">
                 <div class="m-label">实测体重</div>
@@ -1974,7 +2104,8 @@ export function renderAppraisalModal(
                       !record.sold
                         ? `<button class="btn-outline" data-action="appraisal-mount">
                              ${alreadyMounted ? `${icon('check', 13)} 已陈列标本墙` : `${icon('trophy', 13)} 挂标本墙 (上限${TROPHY_WALL_MAX})`}
-                           </button>`
+                           </button>
+                           <button class="btn-outline" data-action="appraisal-aquarium">${alreadyInAquarium ? `${icon('check', 13)} 已入水族馆` : `${icon('aquarium', 13)} 放入水族馆`}</button>`
                         : ''
                     }
                     <button class="btn-outline" data-action="appraisal-poster">
@@ -1992,6 +2123,7 @@ export function renderAppraisalModal(
                     <button class="btn-outline" data-action="appraisal-mount">
                       ${alreadyMounted ? `${icon('check', 13)} 已挂标本墙` : `${icon('trophy', 13)} 挂标本墙`}
                     </button>
+                    <button class="btn-outline" data-action="appraisal-aquarium">${alreadyInAquarium ? `${icon('check', 13)} 已入水族馆` : `${icon('aquarium', 13)} 放入水族馆`}</button>
                     <button class="btn-outline" data-action="appraisal-poster">
                       ${icon('camera', 13)} 标本证书
                     </button>

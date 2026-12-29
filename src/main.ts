@@ -1,23 +1,26 @@
 import './style.css';
 import {
-  APP_VERSION,
   BAIT_MAP,
   DRIFT_BOTTLE_MAP,
   FISH_GRADES,
   FISH_MAP,
   FISHING_STYLE_META,
   PITY_MAX,
+  SEA_BOSS_MAP,
   SEA_MAP,
   STANCE_META,
   TIDE_PHASE_META,
   TIME_OF_DAY_META,
   TOURNAMENT_MAP
 } from './data/gameData';
+import { AquariumCanvas } from './engine/AquariumCanvas';
 import { FishingCanvas } from './engine/FishingCanvas';
 import { GameController, OfflineSummary } from './engine/GameController';
 import {
   ActiveFishFight,
   ActiveTournamentState,
+  AquariumFishEntry,
+  AquariumThemeId,
   BaitId,
   BoatUpgradeId,
   CatchRecord,
@@ -33,6 +36,7 @@ import {
   TimeOfDay,
   TournamentConfig
 } from './types';
+import { soundEngine } from './utils/audio';
 import {
   CareerSubTab,
   HarborTab,
@@ -108,6 +112,7 @@ root.innerHTML = `
     <div id="side-rail" class="side-rail"></div>
     <div id="fight-hud" class="fight-hud" style="display:none;"></div>
     <div id="bottom-dock" class="bottom-dock"></div>
+    <button id="scenic-exit-btn" class="scenic-exit-btn" data-action="toggle-scenic" style="display:none;">${icon('eyeOff', 14)} <span>退出观海 [H]</span></button>
     <div id="modal-layer"></div>
     <div id="toast-container" class="toast-container"></div>
   </div>
@@ -118,6 +123,7 @@ const hudTopEl = document.getElementById('hud-top')!;
 const sideRailEl = document.getElementById('side-rail')!;
 const fightHudEl = document.getElementById('fight-hud')!;
 const bottomDockEl = document.getElementById('bottom-dock')!;
+const scenicExitBtnEl = document.getElementById('scenic-exit-btn') as HTMLButtonElement;
 const modalLayerEl = document.getElementById('modal-layer')!;
 const toastContainerEl = document.getElementById('toast-container')!;
 
@@ -137,6 +143,14 @@ let workshopSlot: 'rod' | 'reel' | 'line' | 'charm' = 'rod';
 
 let harborTab: HarborTab = 'contracts';
 let careerSubTab: CareerSubTab = 'mastery';
+let galleySeaFilter: SeaId | 'all' = 'all';
+
+let aquariumCanvas: AquariumCanvas | null = null;
+let aquariumCanvasEl: HTMLCanvasElement | null = null;
+let aquariumPointerHandler: ((ev: PointerEvent) => void) | null = null;
+let inspectedAquariumUid: string | null = null;
+
+let scenicMode = false;
 
 let pendingAppraisal: { record: CatchRecord; bonusChest: ChestTier | null } | null = null;
 let appraisalOpenedAt = 0;
@@ -171,6 +185,77 @@ let renderedFightRef: ActiveFishFight | null = null;
 
 function syncBodySettings(): void {
   document.body.classList.toggle('reduce-flash', Boolean(ctrl.state.settings.reduceFlash));
+}
+
+function setScenicMode(next: boolean): void {
+  scenicMode = next;
+  document.body.classList.toggle('scenic-mode', scenicMode);
+  scenicExitBtnEl.style.display = scenicMode ? 'inline-flex' : 'none';
+}
+
+function destroyAquariumCanvas(): void {
+  if (aquariumCanvasEl && aquariumPointerHandler) {
+    aquariumCanvasEl.removeEventListener('pointerdown', aquariumPointerHandler);
+  }
+  aquariumCanvasEl = null;
+  aquariumPointerHandler = null;
+  if (aquariumCanvas) {
+    aquariumCanvas.destroy();
+    aquariumCanvas = null;
+  }
+}
+
+function updateAquariumOverlayBar(entry: AquariumFishEntry): void {
+  const bar = document.getElementById('aquarium-overlay-bar');
+  if (!bar) return;
+  const sp = FISH_MAP[entry.fishId];
+  const sea = SEA_MAP[entry.seaId];
+  const gm = FISH_GRADES[entry.grade];
+  const name = sp ? sp.name : entry.fishId;
+  const details: string[] = [`${entry.weightKg}kg`, `${entry.lengthCm}cm`, `${entry.crown}冠`];
+  if (entry.isShiny) details.push('异色');
+  if (entry.starSerial) details.push(`星鱼 ${entry.starSerial}`);
+  bar.innerHTML = `
+    <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
+      <span class="grade-tag" style="background:${gm.color};">${gm.label}</span>
+      <strong>${escapeHtml(name)}</strong>
+      <span style="color:var(--text-dim);">${escapeHtml(sea?.name || '')} · ${escapeHtml(details.join(' · '))}</span>
+    </span>
+    <span style="color:var(--brass-bright);font-size:11px;">点击空白水域投喂金饵</span>
+  `;
+}
+
+function mountAquariumCanvasIfOpen(): void {
+  if (activeModal !== 'hall' || hallTab !== 'aquarium') {
+    destroyAquariumCanvas();
+    return;
+  }
+  destroyAquariumCanvas();
+  const el = document.getElementById('aquarium-canvas') as HTMLCanvasElement | null;
+  if (!el) return;
+  aquariumCanvas = new AquariumCanvas(el, (entry) => {
+    inspectedAquariumUid = entry.uid;
+    updateAquariumOverlayBar(entry);
+  });
+  aquariumCanvas.setData(ctrl.state.aquarium.theme, ctrl.state.aquarium.tankFish);
+  aquariumCanvas.start();
+  aquariumCanvasEl = el;
+  aquariumPointerHandler = (ev: PointerEvent) => {
+    if (!aquariumCanvas) return;
+    const res = aquariumCanvas.dropFoodAt(ev.clientX, ev.clientY);
+    if (!res.inspectedFish) {
+      soundEngine.playFeedSplash();
+    }
+  };
+  el.addEventListener('pointerdown', aquariumPointerHandler);
+  if (inspectedAquariumUid) {
+    const current = ctrl.state.aquarium.tankFish.find((f) => f.uid === inspectedAquariumUid);
+    if (current) {
+      updateAquariumOverlayBar(current);
+    } else {
+      inspectedAquariumUid = null;
+    }
+  }
 }
 
 function isTextInputElement(target: EventTarget | null): boolean {
@@ -247,6 +332,15 @@ const ctrl = new GameController(initialSave, fishingCanvas, {
           coinsEl.textContent = formatted;
         }
       }
+      const essenceEl = document.getElementById('workshop-essence-val');
+      if (essenceEl) {
+        const formattedEss = (ctrl.state.essence || 0).toLocaleString();
+        if (essenceEl.querySelector('svg')) {
+          essenceEl.innerHTML = `${icon('sparkle', 14)} <span>${formattedEss}</span>`;
+        } else {
+          essenceEl.textContent = formattedEss;
+        }
+      }
     }
   },
   onBuffTick: () => {
@@ -314,6 +408,7 @@ function renderHud(): void {
   const timeMeta = TIME_OF_DAY_META[s.timeOfDay];
   const tideMeta = TIDE_PHASE_META[s.tidePhase];
   const fsActive = isFullscreenActive();
+  const wornTitle = ctrl.getEquippedTitleLabel();
 
   // 1. Top Vessel Chrome HUD (Grouped: Sea/Time | Assets | Core | System)
   hudTopEl.innerHTML = `
@@ -334,7 +429,9 @@ function renderHud(): void {
       <div class="stat-pill coins">${icon('coin', 14)} <span>${s.coins.toLocaleString()}</span></div>
       <button class="rank-pill" data-action="open-career" title="钓手生涯与专精">
         ${icon('rank', 14)}
-        <span>Lv.${s.anglerRank}</span>
+        <span>Lv.${s.anglerRank}</span>${
+          wornTitle ? `<span class="title-tag">${escapeHtml(wornTitle)}</span>` : ''
+        }
       </button>
       <span class="hud-divider"></span>
       <button class="nav-btn harbor-btn" data-action="open-modal" data-modal="harbor">
@@ -360,6 +457,9 @@ function renderHud(): void {
       <span class="hud-divider"></span>
       <button class="nav-btn icon-only-btn" data-action="toggle-sound" title="${s.soundEnabled ? '静音' : '开启音效'}" aria-label="${s.soundEnabled ? '静音' : '开启音效'}">
         ${icon(s.soundEnabled ? 'soundOn' : 'soundOff', 15)}
+      </button>
+      <button class="nav-btn icon-only-btn fs-toggle-btn" data-action="toggle-scenic" title="纯净观海模式（快捷键 H）" aria-label="纯净观海模式（快捷键 H）">
+        ${icon('eye', 15)}
       </button>${
         isFullscreenSupported()
           ? `<button class="nav-btn icon-only-btn fs-toggle-btn ${fsActive ? 'is-fs-active' : ''}" data-action="toggle-fullscreen" title="${fsActive ? '退出全屏' : '全屏'}" aria-label="${fsActive ? '退出全屏' : '全屏'}">${icon(fsActive ? 'fullscreenOff' : 'fullscreenOn', 15)}</button>`
@@ -495,6 +595,14 @@ function renderSideRail(): void {
     ctrl.phase === 'fighting' && (window.innerWidth <= 720 || window.innerHeight <= 540);
   sideRailEl.style.display = hideRailForFight ? 'none' : 'flex';
 
+  const streak = s.flowStreak || 0;
+  const streakInfo = ctrl.getFlowStreakBonus();
+  const streakClass = `streak-pill${streak >= 6 ? ' blazing' : streak >= 3 ? ' hot' : ''}`;
+  const streakHtml =
+    streak >= 2
+      ? `<span class="${streakClass}" title="连钓手感：咬口提速 ${Math.round((streakInfo.biteSpeedMult - 1) * 100)}%，稀有度 +${Math.round((streakInfo.rarityMult - 1) * 100)}%，经验 +${Math.round((streakInfo.xpMult - 1) * 100)}%">${icon('flame', 12)} <span>连获 ×${streak}${streakInfo.tierLabel ? ` · ${escapeHtml(streakInfo.tierLabel)}` : ''}</span></span>`
+      : '';
+
   const tournamentHtml = renderTournamentLivePill();
 
   if (sideRailCollapsed) {
@@ -514,6 +622,7 @@ function renderSideRail(): void {
           <span>潮汐海况</span>
           ${icon('chevronDown', 12)}
         </button>
+        ${streakHtml}
         ${recentHtml}
         ${buffs
           .map(
@@ -558,6 +667,7 @@ function renderSideRail(): void {
           <span class="pity-num">${s.pity.urStar}/${PITY_MAX.urStar}</span>
         </div>
       </div>
+      ${streakHtml ? `<div class="collapsed-rail-row" style="margin-top:8px;">${streakHtml}</div>` : ''}
       ${
         buffs.length > 0
           ? `<div class="buff-list" style="margin-top:8px;">
@@ -581,6 +691,7 @@ function updateFightHudFrame(): void {
   const isFightingNow = ctrl.phase === 'fighting' && Boolean(ctrl.fight);
   document.body.classList.toggle('is-fighting', isFightingNow);
   if (!isFightingNow || !ctrl.fight) {
+    fightHudEl.classList.remove('is-boss');
     if (fightHudEl.style.display !== 'none') {
       fightHudEl.style.display = 'none';
     }
@@ -589,15 +700,36 @@ function updateFightHudFrame(): void {
   }
 
   const f = ctrl.fight;
+  const isBoss = Boolean(f.bossId);
+  fightHudEl.classList.toggle('is-boss', isBoss);
+
   const gm = FISH_GRADES[f.grade];
   const stanceMeta = STANCE_META[f.stance];
   const staminaPct = Math.max(0, Math.min(100, (f.stamina / Math.max(1, f.maxStamina)) * 100));
   const furyPct = Math.max(0, Math.min(100, f.fury));
+  const bossPhase = f.bossPhase ?? 1;
 
   if (fightHudEl.style.display === 'none' || renderedFightRef !== f) {
     renderedFightRef = f;
     fightHudEl.style.display = 'block';
+    const bossName = f.bossId ? SEA_BOSS_MAP[f.bossId]?.name || f.species.name : f.species.name;
+    const bossHeaderHtml = isBoss
+      ? `
+      <div class="boss-title-strip">
+        <span style="display:inline-flex;align-items:center;gap:6px;">
+          ${icon('boss', 14)}
+          <span>${escapeHtml(f.bossEpithet || '七海霸主')} · ${escapeHtml(bossName)}</span>
+        </span>
+        <span id="fh-boss-phase-txt">阶段 ${bossPhase === 3 ? 'III' : bossPhase === 2 ? 'II' : 'I'} / III</span>
+      </div>
+      <div class="boss-phase-pips" id="fh-boss-phase-pips">
+        <span class="boss-phase-pip" data-phase="1">阶段 I</span>
+        <span class="boss-phase-pip" data-phase="2">阶段 II</span>
+        <span class="boss-phase-pip" data-phase="3">阶段 III</span>
+      </div>`
+      : '';
     fightHudEl.innerHTML = `
+      ${bossHeaderHtml}
       <div class="fight-header">
         <div class="fight-fish-name">
           <span class="grade-tag" style="background:${gm.color};">${gm.label}</span>
@@ -614,6 +746,12 @@ function updateFightHudFrame(): void {
           }
         </div>
         <span id="fh-stance-badge" class="stance-badge stance-${f.stance}">${escapeHtml(stanceMeta.shortTag)}</span>
+      </div>
+      <div id="fh-stagger-banner" class="boss-stagger-banner" style="display:none;">
+        <span style="display:inline-flex;align-items:center;gap:6px;">
+          ${icon('bolt', 14)}
+          <span id="fh-stagger-text">破防虚弱 · 全力收线</span>
+        </span>
       </div>
       <div id="fh-counter-banner" class="counter-banner" style="display:none;">
         <span style="display:inline-flex;align-items:center;gap:5px;">
@@ -645,6 +783,33 @@ function updateFightHudFrame(): void {
         <span id="fh-break-txt">过载提醒：0%</span>
       </div>
     `;
+  }
+
+  if (isBoss) {
+    const phaseTxt = document.getElementById('fh-boss-phase-txt');
+    const phaseLabel = `阶段 ${bossPhase === 3 ? 'III' : bossPhase === 2 ? 'II' : 'I'} / III`;
+    if (phaseTxt && phaseTxt.textContent !== phaseLabel) {
+      phaseTxt.textContent = phaseLabel;
+    }
+    const pipsWrap = document.getElementById('fh-boss-phase-pips');
+    if (pipsWrap) {
+      pipsWrap.querySelectorAll<HTMLElement>('.boss-phase-pip').forEach((pip) => {
+        const pNum = Number(pip.dataset.phase || '1');
+        pip.classList.toggle('done', pNum < bossPhase);
+        pip.classList.toggle('active', pNum === bossPhase);
+      });
+    }
+  }
+
+  const staggerBannerEl = document.getElementById('fh-stagger-banner');
+  const staggerTextEl = document.getElementById('fh-stagger-text');
+  const staggerActive = Boolean(f.staggerTimer && f.staggerTimer > 0);
+  if (staggerBannerEl) {
+    staggerBannerEl.style.display = staggerActive ? 'flex' : 'none';
+  }
+  if (staggerActive && staggerTextEl && f.staggerTimer) {
+    const msg = `破防虚弱 · 全力收线 (${f.staggerTimer.toFixed(1)}s)`;
+    if (staggerTextEl.textContent !== msg) staggerTextEl.textContent = msg;
   }
 
   const stanceEl = document.getElementById('fh-stance-badge');
@@ -704,6 +869,7 @@ function updateFightHudFrame(): void {
 // ===== Modal Rendering =====
 
 function renderModal(preserveScroll = true): void {
+  destroyAquariumCanvas();
   if (!activeModal) {
     modalLayerEl.innerHTML = '';
     return;
@@ -729,11 +895,17 @@ function renderModal(preserveScroll = true): void {
   } else if (activeModal === 'livewell') {
     modalLayerEl.innerHTML = renderLivewellModal(ctrl);
   } else if (activeModal === 'hall') {
-    modalLayerEl.innerHTML = renderHallModal(ctrl, hallTab, codexSeaFilter, codexSearch);
+    modalLayerEl.innerHTML = renderHallModal(
+      ctrl,
+      hallTab,
+      codexSeaFilter,
+      codexSearch,
+      inspectedAquariumUid
+    );
   } else if (activeModal === 'workshop') {
     modalLayerEl.innerHTML = renderWorkshopModal(ctrl, workshopTab, workshopSlot);
   } else if (activeModal === 'harbor') {
-    modalLayerEl.innerHTML = renderHarborModal(ctrl, harborTab, careerSubTab);
+    modalLayerEl.innerHTML = renderHarborModal(ctrl, harborTab, careerSubTab, galleySeaFilter);
   } else if (activeModal === 'save') {
     modalLayerEl.innerHTML = renderSaveModal(
       ctrl,
@@ -747,6 +919,7 @@ function renderModal(preserveScroll = true): void {
   } else if (activeModal === 'appraisal' && pendingAppraisal) {
     const rec = pendingAppraisal.record;
     const alreadyMounted = ctrl.state.trophyWall.some((r) => r.uid === rec.uid);
+    const alreadyInAquarium = ctrl.state.aquarium.tankFish.some((f) => f.uid === rec.uid);
     const species = FISH_MAP[rec.fishId];
     const marketLabel = species
       ? ctrl.getActiveMarketMatch(
@@ -762,7 +935,8 @@ function renderModal(preserveScroll = true): void {
       alreadyMounted,
       appraisalAutoCloseSec,
       Boolean(rec.sold || rec.inLivewell),
-      marketLabel
+      marketLabel,
+      alreadyInAquarium
     );
   } else if (activeModal === 'chest_result' && pendingChestResult) {
     modalLayerEl.innerHTML = renderChestResultModal(
@@ -806,6 +980,8 @@ function renderModal(preserveScroll = true): void {
         }
       });
   }
+
+  mountAquariumCanvasIfOpen();
 }
 
 function runAppraisalRollAnimation(): void {
@@ -892,6 +1068,7 @@ function openQueuedTournamentIfAny(): boolean {
 }
 
 function closeModal(): void {
+  destroyAquariumCanvas();
   stopAppraisalAutoClose();
   if (activeModal === 'intro') {
     ctrl.dismissIntro();
@@ -929,7 +1106,7 @@ function closeModal(): void {
 
 async function openRecordPoster(record: CatchRecord): Promise<void> {
   showToast('正在生成渔获记录图…', 'info');
-  const dataUrl = await generateTrophyPosterDataUrl(record);
+  const dataUrl = await generateTrophyPosterDataUrl(record, ctrl.getEquippedTitleLabel());
   pendingPoster = {
     dataUrl,
     filename: `trophy-angler-${record.fishId}-${record.weightKg}kg.png`,
@@ -960,9 +1137,10 @@ window.addEventListener('pointerdown', unlockAudioOnce, { once: true });
 window.addEventListener('keydown', unlockAudioOnce, { once: true });
 
 canvasEl.addEventListener('pointerdown', (e) => {
-  if (activeModal) return;
+  if (activeModal || scenicMode) return;
   e.preventDefault();
   ctrl.markSoundUnlocked();
+  if (ctrl.tryClickSonar(e.clientX, e.clientY)) return;
   if (ctrl.tryCollectFloatingBottle(e.clientX, e.clientY)) return;
   ctrl.handleActionDown();
 });
@@ -976,16 +1154,35 @@ window.addEventListener('pointercancel', () => {
 });
 
 window.addEventListener('keydown', (e) => {
-  if (activeModal) {
-    if (e.key === 'Escape' && activeModal !== 'appraisal' && activeModal !== 'intro') {
+  if (isTextInputElement(e.target)) return;
+
+  if (e.key === 'Escape') {
+    if (scenicMode) {
+      e.preventDefault();
+      setScenicMode(false);
+      return;
+    }
+    if (activeModal && activeModal !== 'appraisal' && activeModal !== 'intro') {
+      e.preventDefault();
       closeModal();
     }
     return;
   }
 
-  if (isTextInputElement(e.target)) return;
+  if (activeModal) return;
 
-  if (e.code === 'Space' && !e.repeat) {
+  if (e.code === 'KeyH' && !e.repeat) {
+    e.preventDefault();
+    setScenicMode(!scenicMode);
+    return;
+  }
+
+  if (scenicMode) return;
+
+  if (e.code === 'KeyS' && !e.repeat) {
+    e.preventDefault();
+    ctrl.triggerSonarPing();
+  } else if (e.code === 'Space' && !e.repeat) {
     e.preventDefault();
     ctrl.handleActionDown();
   } else if ((e.code === 'KeyQ' || e.code === 'KeyW') && !e.repeat) {
@@ -1190,6 +1387,9 @@ root.addEventListener('click', (e) => {
       ctrl.toggleSound();
       if (activeModal === 'save') renderModal(true);
       break;
+    case 'toggle-scenic':
+      setScenicMode(!scenicMode);
+      break;
     case 'toggle-fullscreen':
       void toggleFullscreen();
       break;
@@ -1221,6 +1421,38 @@ root.addEventListener('click', (e) => {
       hallTab = target.dataset.tab as HallTab;
       renderModal(false);
       break;
+    case 'set-aquarium-theme':
+      if (target.dataset.theme) {
+        ctrl.setAquariumTheme(target.dataset.theme as AquariumThemeId);
+        renderModal(true);
+      }
+      break;
+    case 'collect-aquarium':
+      ctrl.collectAquariumRevenue();
+      renderModal(true);
+      break;
+    case 'remove-aquarium':
+      if (target.dataset.uid) {
+        ctrl.removeFishFromAquarium(target.dataset.uid);
+        if (inspectedAquariumUid === target.dataset.uid) {
+          inspectedAquariumUid = null;
+        }
+        renderModal(true);
+      }
+      break;
+    case 'add-record-aquarium': {
+      const uid = target.dataset.uid;
+      if (uid) {
+        const rec =
+          ctrl.state.trophyWall.find((r) => r.uid === uid) ||
+          ctrl.state.topRecords.find((r) => r.uid === uid);
+        if (rec) {
+          ctrl.addCatchToAquarium(rec);
+          renderModal(true);
+        }
+      }
+      break;
+    }
     case 'codex-filter':
       codexSeaFilter = (
         target.dataset.sea ||
@@ -1258,6 +1490,10 @@ root.addEventListener('click', (e) => {
         renderModal(true);
       }
       break;
+    case 'roll-tuning':
+      ctrl.rollTackleTuning();
+      renderModal(true);
+      break;
     case 'open-chest': {
       const tier = target.dataset.tier as ChestTier;
       const cnt = Number(target.dataset.count) === 5 ? 5 : 1;
@@ -1272,6 +1508,27 @@ root.addEventListener('click', (e) => {
     case 'harbor-tab':
       harborTab = target.dataset.tab as HarborTab;
       renderModal(false);
+      break;
+    case 'galley-filter':
+      galleySeaFilter = (target.dataset.sea || 'all') as SeaId | 'all';
+      renderModal(false);
+      break;
+    case 'cook-serve':
+      if (target.dataset.id) {
+        ctrl.cookAndServeDish(target.dataset.id);
+        renderModal(true);
+      }
+      break;
+    case 'cook-eat':
+      if (target.dataset.id) {
+        ctrl.cookAndEatMeal(target.dataset.id);
+        renderModal(true);
+      }
+      break;
+    case 'deploy-boss-bait':
+      if (target.dataset.sea && ctrl.deployBossBait(target.dataset.sea as SeaId)) {
+        closeModal();
+      }
       break;
     case 'career-subtab': {
       const nextSub = (target.dataset.sub || target.dataset.subtab || target.dataset.tab) as
@@ -1318,6 +1575,14 @@ root.addEventListener('click', (e) => {
         renderModal(true);
       }
       break;
+    case 'equip-title': {
+      const id = target.dataset.id;
+      if (id) {
+        ctrl.equipTitle(ctrl.state.equippedTitleId === id ? null : id);
+        renderModal(true);
+      }
+      break;
+    }
     case 'open-bottle': {
       const bottleId = target.dataset.id;
       const entry = bottleId ? DRIFT_BOTTLE_MAP[bottleId] : undefined;
@@ -1377,6 +1642,13 @@ root.addEventListener('click', (e) => {
       stopAppraisalAutoClose();
       if (pendingAppraisal) {
         ctrl.mountToTrophyWall(pendingAppraisal.record);
+        renderModal(true);
+      }
+      break;
+    case 'appraisal-aquarium':
+      stopAppraisalAutoClose();
+      if (pendingAppraisal) {
+        ctrl.addCatchToAquarium(pendingAppraisal.record);
         renderModal(true);
       }
       break;

@@ -13,8 +13,9 @@ import {
 export * from './seasAndFish';
 export * from './gearAndSupplies';
 export * from './harborContent';
+export * from './galleyAndBosses';
 
-export const APP_VERSION = 'v1.0.0';
+export const APP_VERSION = 'v2.0.0';
 export const AUTHOR_SIGNATURE = 'by Romantic-White';
 
 export const PITY_MAX = {

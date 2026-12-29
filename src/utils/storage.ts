@@ -30,9 +30,14 @@ import {
 } from '../data/gameData';
 import {
   ActiveContract,
+  ActiveMealBuffState,
   ActiveTournamentState,
+  AquariumFishEntry,
+  AquariumState,
+  AquariumThemeId,
   BaitId,
   BoatUpgradeId,
+  BossRecord,
   CareerStats,
   CatchRecord,
   CharmTierId,
@@ -44,6 +49,7 @@ import {
   CrownGrade,
   FishGrade,
   FishingStyle,
+  GalleyState,
   GameSettings,
   LineTierId,
   LivewellStack,
@@ -56,8 +62,10 @@ import {
   ReelTierId,
   RodTierId,
   SaveState,
+  SeaBossId,
   SeaId,
   StarFishCatch,
+  TackleTuningId,
   TidePhase,
   TimeOfDay,
   WeatherEventId
@@ -71,6 +79,8 @@ const V2_CHECKSUM_SALT = 'trophy-angler:v2:';
 const TROPHY_WALL_MAX = 12;
 const TOP_RECORDS_MAX = 50;
 const STAR_VAULT_MAX = 60;
+const AQUARIUM_TANK_MAX = 12;
+const STARTER_ESSENCE = 20;
 const MAX_ACTIVE_CONTRACTS = 12;
 const MAX_MARKET_TRENDS = 10;
 const MAX_ANGLER_RANK = ANGLER_RANKS[ANGLER_RANKS.length - 1]?.rank ?? 15;
@@ -84,6 +94,35 @@ const DEFAULT_SETTINGS: Readonly<GameSettings> = {
 };
 
 const VALID_CROWNS = new Set<CrownGrade>(CROWN_ORDER);
+
+const VALID_AQUARIUM_THEMES = new Set<AquariumThemeId>([
+  'coral_reef',
+  'wreck_grotto',
+  'abyss_aurora'
+]);
+
+const VALID_SEA_BOSS_IDS = new Set<SeaBossId>([
+  'boss_coral_koi',
+  'boss_mangrove_saw',
+  'boss_storm_marlin',
+  'boss_wreck_grouper',
+  'boss_abyss_shark',
+  'boss_aurora_oarfish',
+  'boss_celestial_leviathan'
+]);
+
+const VALID_TACKLE_TUNINGS = new Set<TackleTuningId>([
+  'wind_cast',
+  'silk_drag',
+  'iron_hook',
+  'brass_fortune',
+  'star_resonance',
+  'boss_breaker',
+  'quick_strike',
+  'deep_sense',
+  'steady_hand',
+  'giant_lure'
+]);
 
 const VALID_CONTRACT_GOALS = new Set<ContractGoalKind>([
   'catch_any',
@@ -126,6 +165,25 @@ export function createEmptyLivewell(): LivewellState {
       gold: 0,
       legendary: 0
     }
+  };
+}
+
+export function createEmptyGalley(): GalleyState {
+  return {
+    chefXp: 0,
+    chefLevel: 1,
+    dishesServed: 0,
+    totalDinerCoins: 0,
+    activeMeal: null
+  };
+}
+
+export function createEmptyAquarium(): AquariumState {
+  return {
+    theme: 'coral_reef',
+    tankFish: [],
+    lastCollectedAt: Date.now(),
+    totalRevenueEarned: 0
   };
 }
 
@@ -257,6 +315,13 @@ export function createInitialSave(): SaveState {
       chum_craft: 0,
       long_voyage: 0
     },
+    essence: STARTER_ESSENCE,
+    flowStreak: 0,
+    equippedTitleId: null,
+    tackleTuning: null,
+    galley: createEmptyGalley(),
+    aquarium: createEmptyAquarium(),
+    bossRecords: {},
     activeContracts: [],
     marketTrends: [],
     unlockedAchievements: [],
@@ -274,7 +339,11 @@ export function createInitialSave(): SaveState {
       contractsCompleted: 0,
       tournamentsWon: 0,
       heaviestCatchKg: 0,
-      frenzyCatches: 0
+      frenzyCatches: 0,
+      dishesCooked: 0,
+      bossesDefeated: 0,
+      bestStreak: 0,
+      sonarPings: 0
     },
     settings: { ...DEFAULT_SETTINGS },
     livewell: createEmptyLivewell(),
@@ -427,6 +496,10 @@ function normalizeNonNegFloat(v: unknown, fallback = 0): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : fallback;
 }
 
+function normalizePositiveFloat(v: unknown, fallback = 1): number {
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : fallback;
+}
+
 function createZeroMap<K extends string>(validMap: Record<K, unknown>): Record<K, number> {
   const out = {} as Record<K, number>;
   for (const k of Object.keys(validMap) as K[]) {
@@ -571,11 +644,86 @@ function normalizeCatchRecord(raw: unknown): CatchRecord | null {
   if (raw.isNewSpecies) out.isNewSpecies = true;
   if (raw.sold) out.sold = true;
   if (raw.inLivewell) out.inLivewell = true;
+  if (raw.inAquarium) out.inAquarium = true;
+  if (typeof raw.bossId === 'string' && VALID_SEA_BOSS_IDS.has(raw.bossId as SeaBossId)) {
+    out.bossId = raw.bossId as SeaBossId;
+  }
+  if (typeof raw.bossTitle === 'string' && raw.bossTitle.length > 0) {
+    out.bossTitle = raw.bossTitle;
+  }
   if (raw.starFish) {
     const sf = normalizeStarFish(raw.starFish);
     if (sf) out.starFish = sf;
   }
   return out;
+}
+
+function normalizeAquariumFishEntry(raw: unknown): AquariumFishEntry | null {
+  if (!isPlainObject(raw)) return null;
+  if (typeof raw.fishId !== 'string' || !(raw.fishId in FISH_MAP)) return null;
+  const species = FISH_MAP[raw.fishId];
+
+  const seaId: SeaId =
+    typeof raw.seaId === 'string' && raw.seaId in SEA_MAP
+      ? (raw.seaId as SeaId)
+      : species.seaId;
+  const grade: FishGrade =
+    typeof raw.grade === 'string' && raw.grade in FISH_GRADES
+      ? (raw.grade as FishGrade)
+      : 'R';
+  const crown: CrownGrade =
+    typeof raw.crown === 'string' && VALID_CROWNS.has(raw.crown as CrownGrade)
+      ? (raw.crown as CrownGrade)
+      : 'C';
+  const addedAt =
+    typeof raw.addedAt === 'number' && Number.isFinite(raw.addedAt) && raw.addedAt >= 0
+      ? raw.addedAt
+      : 0;
+
+  const out: AquariumFishEntry = {
+    uid: typeof raw.uid === 'string' && raw.uid ? raw.uid : `${raw.fishId}_${addedAt}`,
+    fishId: raw.fishId,
+    grade,
+    weightKg:
+      typeof raw.weightKg === 'number' && Number.isFinite(raw.weightKg) && raw.weightKg > 0
+        ? raw.weightKg
+        : species.minWeightKg,
+    lengthCm:
+      typeof raw.lengthCm === 'number' && Number.isFinite(raw.lengthCm) && raw.lengthCm > 0
+        ? raw.lengthCm
+        : species.minLengthCm,
+    crown,
+    isShiny: Boolean(raw.isShiny),
+    seaId,
+    addedAt
+  };
+
+  if (typeof raw.starSerial === 'string' && raw.starSerial.length > 0) {
+    out.starSerial = raw.starSerial;
+  }
+  return out;
+}
+
+function normalizeActiveMeal(raw: unknown): ActiveMealBuffState | null {
+  if (!isPlainObject(raw)) return null;
+  if (typeof raw.recipeId !== 'string' || !raw.recipeId) return null;
+  if (typeof raw.name !== 'string' || !raw.name) return null;
+  const remainingCasts = normalizeNonNegInt(raw.remainingCasts, 0);
+  if (remainingCasts <= 0) return null;
+
+  return {
+    recipeId: raw.recipeId,
+    name: raw.name,
+    remainingCasts,
+    summary: typeof raw.summary === 'string' ? raw.summary : '',
+    rarityMult: normalizePositiveFloat(raw.rarityMult, 1),
+    weightMult: normalizePositiveFloat(raw.weightMult, 1),
+    biteSpeedMult: normalizePositiveFloat(raw.biteSpeedMult, 1),
+    tensionBonus: normalizeNonNegFloat(raw.tensionBonus, 0),
+    counterBonus: normalizeNonNegFloat(raw.counterBonus, 0),
+    valueMult: normalizePositiveFloat(raw.valueMult, 1),
+    bossChanceMult: normalizePositiveFloat(raw.bossChanceMult, 1)
+  };
 }
 
 function normalizeContract(raw: unknown): ActiveContract | null {
@@ -717,6 +865,9 @@ interface SlimCatchRecord {
   ns?: 1;
   sd?: 1;
   lw?: 1;
+  ia?: 1;
+  bi?: SeaBossId;
+  bt?: string;
   sf?: StarFishCatch;
 }
 
@@ -741,6 +892,9 @@ function slimCatchRecord(r: CatchRecord): SlimCatchRecord {
   if (r.isNewSpecies) out.ns = 1;
   if (r.sold) out.sd = 1;
   if (r.inLivewell) out.lw = 1;
+  if (r.inAquarium) out.ia = 1;
+  if (r.bossId) out.bi = r.bossId;
+  if (r.bossTitle) out.bt = r.bossTitle;
   if (r.starFish) out.sf = r.starFish;
   return out;
 }
@@ -769,6 +923,13 @@ function expandCatchRecord(raw: unknown): CatchRecord | null {
   if (r.ns === 1) rec.isNewSpecies = true;
   if (r.sd === 1) rec.sold = true;
   if (r.lw === 1) rec.inLivewell = true;
+  if (r.ia === 1) rec.inAquarium = true;
+  if (typeof r.bi === 'string' && VALID_SEA_BOSS_IDS.has(r.bi as SeaBossId)) {
+    rec.bossId = r.bi as SeaBossId;
+  }
+  if (typeof r.bt === 'string' && r.bt.length > 0) {
+    rec.bossTitle = r.bt;
+  }
   if (r.sf) rec.starFish = r.sf;
   return rec;
 }
@@ -993,6 +1154,91 @@ interface SlimCodexEntry {
   t: number;
 }
 
+interface SlimActiveMealBuff {
+  id: string;
+  nm: string;
+  rc: number;
+  sm?: string;
+  rm?: number;
+  wm?: number;
+  bs?: number;
+  tb?: number;
+  cb?: number;
+  vm?: number;
+  bm?: number;
+}
+
+interface SlimGalley {
+  xp?: number;
+  lv?: number;
+  ds?: number;
+  dc?: number;
+  am?: SlimActiveMealBuff;
+}
+
+interface SlimAquariumFish {
+  u: string;
+  f: string;
+  g: FishGrade;
+  w: number;
+  l: number;
+  cr: CrownGrade;
+  s: SeaId;
+  t: number;
+  sh?: 1;
+  ss?: string;
+}
+
+interface SlimAquarium {
+  th?: AquariumThemeId;
+  tf?: SlimAquariumFish[];
+  lc?: number;
+  tr?: number;
+}
+
+interface SlimBossRecord {
+  c: number;
+  w: number;
+  t: number;
+}
+
+function slimAquariumFish(af: AquariumFishEntry): SlimAquariumFish {
+  const out: SlimAquariumFish = {
+    u: af.uid,
+    f: af.fishId,
+    g: af.grade,
+    w: af.weightKg,
+    l: af.lengthCm,
+    cr: af.crown,
+    s: af.seaId,
+    t: af.addedAt
+  };
+  if (af.isShiny) out.sh = 1;
+  if (af.starSerial) out.ss = af.starSerial;
+  return out;
+}
+
+function expandAquariumFish(raw: unknown): Record<string, unknown> | null {
+  if (!isPlainObject(raw)) return null;
+  const af = raw as Partial<SlimAquariumFish>;
+  if (typeof af.f !== 'string') return null;
+  const out: Record<string, unknown> = {
+    uid: af.u,
+    fishId: af.f,
+    grade: af.g,
+    weightKg: af.w,
+    lengthCm: af.l,
+    crown: af.cr,
+    isShiny: af.sh === 1,
+    seaId: af.s,
+    addedAt: af.t
+  };
+  if (typeof af.ss === 'string' && af.ss.length > 0) {
+    out.starSerial = af.ss;
+  }
+  return out;
+}
+
 interface SlimAnglerV2 {
   v: 2;
   c: number;
@@ -1033,6 +1279,13 @@ interface SlimAnglerV2 {
   xp?: number;
   rk?: number;
   mp?: Record<string, number>;
+  ess?: number;
+  fst?: number;
+  eqt?: string;
+  tun?: TackleTuningId;
+  gal?: SlimGalley;
+  aq?: SlimAquarium;
+  br?: Record<string, SlimBossRecord>;
   ct?: SlimContract[];
   mt?: SlimMarketTrend[];
   ua?: string[];
@@ -1120,6 +1373,71 @@ function slimSaveForV2(state: SaveState, nowMs: number): SlimAnglerV2 {
   const mp = omitZeroMap(state.masteryPerks);
   if (mp) slim.mp = mp;
 
+  if (state.essence !== STARTER_ESSENCE) slim.ess = state.essence;
+  if (state.flowStreak > 0) slim.fst = state.flowStreak;
+  if (state.equippedTitleId) slim.eqt = state.equippedTitleId;
+  if (state.tackleTuning) slim.tun = state.tackleTuning;
+
+  const gal = state.galley;
+  if (
+    gal &&
+    (gal.chefXp > 0 ||
+      gal.chefLevel > 1 ||
+      gal.dishesServed > 0 ||
+      gal.totalDinerCoins > 0 ||
+      gal.activeMeal !== null)
+  ) {
+    const slimGal: SlimGalley = {};
+    if (gal.chefXp > 0) slimGal.xp = gal.chefXp;
+    if (gal.chefLevel > 1) slimGal.lv = gal.chefLevel;
+    if (gal.dishesServed > 0) slimGal.ds = gal.dishesServed;
+    if (gal.totalDinerCoins > 0) slimGal.dc = gal.totalDinerCoins;
+    if (gal.activeMeal) {
+      const am = gal.activeMeal;
+      const slimAm: SlimActiveMealBuff = {
+        id: am.recipeId,
+        nm: am.name,
+        rc: am.remainingCasts
+      };
+      if (am.summary) slimAm.sm = am.summary;
+      if (am.rarityMult !== 1) slimAm.rm = am.rarityMult;
+      if (am.weightMult !== 1) slimAm.wm = am.weightMult;
+      if (am.biteSpeedMult !== 1) slimAm.bs = am.biteSpeedMult;
+      if (am.tensionBonus !== 0) slimAm.tb = am.tensionBonus;
+      if (am.counterBonus !== 0) slimAm.cb = am.counterBonus;
+      if (am.valueMult !== 1) slimAm.vm = am.valueMult;
+      if (am.bossChanceMult !== 1) slimAm.bm = am.bossChanceMult;
+      slimGal.am = slimAm;
+    }
+    slim.gal = slimGal;
+  }
+
+  const aq = state.aquarium;
+  if (
+    aq &&
+    (aq.theme !== 'coral_reef' || aq.tankFish.length > 0 || aq.totalRevenueEarned > 0)
+  ) {
+    const slimAq: SlimAquarium = {};
+    if (aq.theme !== 'coral_reef') slimAq.th = aq.theme;
+    if (aq.tankFish.length > 0) slimAq.tf = aq.tankFish.map(slimAquariumFish);
+    if (aq.lastCollectedAt > 0) slimAq.lc = aq.lastCollectedAt;
+    if (aq.totalRevenueEarned > 0) slimAq.tr = aq.totalRevenueEarned;
+    slim.aq = slimAq;
+  }
+
+  if (state.bossRecords) {
+    const br: Record<string, SlimBossRecord> = {};
+    for (const [k, rec] of Object.entries(state.bossRecords)) {
+      if (!rec || rec.defeatedCount <= 0) continue;
+      br[k] = {
+        c: rec.defeatedCount,
+        w: rec.bestWeightKg,
+        t: rec.firstDefeatedAt
+      };
+    }
+    if (Object.keys(br).length > 0) slim.br = br;
+  }
+
   if (state.activeContracts.length > 0) {
     slim.ct = state.activeContracts.map(slimContract);
   }
@@ -1157,7 +1475,11 @@ function slimSaveForV2(state: SaveState, nowMs: number): SlimAnglerV2 {
     cc: state.stats.contractsCompleted,
     tw: state.stats.tournamentsWon,
     hc: state.stats.heaviestCatchKg,
-    fc: state.stats.frenzyCatches
+    fc: state.stats.frenzyCatches,
+    dc: state.stats.dishesCooked,
+    bd: state.stats.bossesDefeated,
+    bs: state.stats.bestStreak,
+    sp: state.stats.sonarPings
   });
   if (sts) slim.sts = sts;
 
@@ -1272,6 +1594,19 @@ function expandV2Save(raw: unknown): SaveState | null {
     }
   }
 
+  const bossRecords: Record<string, BossRecord> = {};
+  if (isPlainObject(s.br)) {
+    for (const [k, v] of Object.entries(s.br)) {
+      if (!isPlainObject(v)) continue;
+      const rec = v as Partial<SlimBossRecord>;
+      bossRecords[k] = {
+        defeatedCount: Number(rec.c ?? 0),
+        bestWeightKg: Number(rec.w ?? 0),
+        firstDefeatedAt: Number(rec.t ?? 0)
+      };
+    }
+  }
+
   const expandedRaw: Record<string, unknown> = {
     version: APP_VERSION,
     coins: s.c,
@@ -1311,6 +1646,47 @@ function expandV2Save(raw: unknown): SaveState | null {
     anglerXp: s.xp ?? 0,
     anglerRank: s.rk ?? 1,
     masteryPerks: s.mp ?? {},
+    essence: typeof s.ess === 'number' ? s.ess : STARTER_ESSENCE,
+    flowStreak: s.fst ?? 0,
+    equippedTitleId: s.eqt ?? null,
+    tackleTuning: s.tun ?? null,
+    galley: isPlainObject(s.gal)
+      ? {
+          chefXp: s.gal.xp ?? 0,
+          chefLevel: s.gal.lv ?? 1,
+          dishesServed: s.gal.ds ?? 0,
+          totalDinerCoins: s.gal.dc ?? 0,
+          activeMeal: isPlainObject(s.gal.am)
+            ? {
+                recipeId: s.gal.am.id,
+                name: s.gal.am.nm,
+                remainingCasts: s.gal.am.rc,
+                summary: s.gal.am.sm ?? '',
+                rarityMult: s.gal.am.rm ?? 1,
+                weightMult: s.gal.am.wm ?? 1,
+                biteSpeedMult: s.gal.am.bs ?? 1,
+                tensionBonus: s.gal.am.tb ?? 0,
+                counterBonus: s.gal.am.cb ?? 0,
+                valueMult: s.gal.am.vm ?? 1,
+                bossChanceMult: s.gal.am.bm ?? 1
+              }
+            : null
+        }
+      : undefined,
+    aquarium: isPlainObject(s.aq)
+      ? {
+          theme: s.aq.th ?? 'coral_reef',
+          tankFish: Array.isArray(s.aq.tf) ? s.aq.tf.map(expandAquariumFish).filter(Boolean) : [],
+          lastCollectedAt: s.aq.lc ?? s.ls ?? Date.now(),
+          totalRevenueEarned: s.aq.tr ?? 0
+        }
+      : {
+          theme: 'coral_reef',
+          tankFish: [],
+          lastCollectedAt: s.ls ?? Date.now(),
+          totalRevenueEarned: 0
+        },
+    bossRecords,
     activeContracts: Array.isArray(s.ct) ? s.ct.map(expandContract).filter(Boolean) : [],
     marketTrends: Array.isArray(s.mt) ? s.mt.map(expandMarketTrend).filter(Boolean) : [],
     unlockedAchievements: s.ua ?? [],
@@ -1342,7 +1718,11 @@ function expandV2Save(raw: unknown): SaveState | null {
       contractsCompleted: s.sts?.cc ?? 0,
       tournamentsWon: s.sts?.tw ?? 0,
       heaviestCatchKg: s.sts?.hc ?? 0,
-      frenzyCatches: s.sts?.fc ?? 0
+      frenzyCatches: s.sts?.fc ?? 0,
+      dishesCooked: s.sts?.dc ?? 0,
+      bossesDefeated: s.sts?.bd ?? 0,
+      bestStreak: s.sts?.bs ?? 0,
+      sonarPings: s.sts?.sp ?? 0
     },
     settings: {
       ambienceVolume: s.cfg?.av ?? DEFAULT_SETTINGS.ambienceVolume,
@@ -1517,6 +1897,76 @@ export function normalizeSave(raw: unknown): SaveState | null {
     (k) => MASTERY_PERK_MAP[k].maxRank
   );
 
+  const essence = normalizeNonNegInt(raw.essence, base.essence);
+  const flowStreak = normalizeNonNegInt(raw.flowStreak, 0);
+  const equippedTitleId: string | null =
+    typeof raw.equippedTitleId === 'string' && raw.equippedTitleId in ACHIEVEMENT_MAP
+      ? raw.equippedTitleId
+      : null;
+  const tackleTuning: TackleTuningId | null =
+    typeof raw.tackleTuning === 'string' &&
+    VALID_TACKLE_TUNINGS.has(raw.tackleTuning as TackleTuningId)
+      ? (raw.tackleTuning as TackleTuningId)
+      : null;
+
+  const rawGalley = isPlainObject(raw.galley) ? raw.galley : null;
+  const galley: GalleyState = rawGalley
+    ? {
+        chefXp: normalizeNonNegInt(rawGalley.chefXp, 0),
+        chefLevel: Math.max(1, normalizeNonNegInt(rawGalley.chefLevel, 1)),
+        dishesServed: normalizeNonNegInt(rawGalley.dishesServed, 0),
+        totalDinerCoins: normalizeNonNegInt(rawGalley.totalDinerCoins, 0),
+        activeMeal: normalizeActiveMeal(rawGalley.activeMeal)
+      }
+    : createEmptyGalley();
+
+  const rawAquarium = isPlainObject(raw.aquarium) ? raw.aquarium : null;
+  const aquarium: AquariumState = createEmptyAquarium();
+  if (rawAquarium) {
+    if (
+      typeof rawAquarium.theme === 'string' &&
+      VALID_AQUARIUM_THEMES.has(rawAquarium.theme as AquariumThemeId)
+    ) {
+      aquarium.theme = rawAquarium.theme as AquariumThemeId;
+    }
+    if (Array.isArray(rawAquarium.tankFish)) {
+      const seenTankUids = new Set<string>();
+      for (const item of rawAquarium.tankFish) {
+        if (aquarium.tankFish.length >= AQUARIUM_TANK_MAX) break;
+        const entry = normalizeAquariumFishEntry(item);
+        if (entry && !seenTankUids.has(entry.uid)) {
+          seenTankUids.add(entry.uid);
+          aquarium.tankFish.push(entry);
+        }
+      }
+    }
+    if (
+      typeof rawAquarium.lastCollectedAt === 'number' &&
+      Number.isFinite(rawAquarium.lastCollectedAt) &&
+      rawAquarium.lastCollectedAt > 0
+    ) {
+      aquarium.lastCollectedAt = rawAquarium.lastCollectedAt;
+    }
+    aquarium.totalRevenueEarned = normalizeNonNegInt(rawAquarium.totalRevenueEarned, 0);
+  }
+
+  const bossRecords: Partial<Record<SeaBossId, BossRecord>> = {};
+  if (isPlainObject(raw.bossRecords)) {
+    for (const [k, v] of Object.entries(raw.bossRecords)) {
+      if (!VALID_SEA_BOSS_IDS.has(k as SeaBossId) || !isPlainObject(v)) continue;
+      const defeatedCount = normalizeNonNegInt(v.defeatedCount, 0);
+      if (defeatedCount <= 0) continue;
+      bossRecords[k as SeaBossId] = {
+        defeatedCount,
+        bestWeightKg: normalizeNonNegFloat(v.bestWeightKg, 0),
+        firstDefeatedAt:
+          typeof v.firstDefeatedAt === 'number' && Number.isFinite(v.firstDefeatedAt)
+            ? Math.max(0, v.firstDefeatedAt)
+            : 0
+      };
+    }
+  }
+
   const activeContracts = Array.isArray(raw.activeContracts)
     ? raw.activeContracts
         .map(normalizeContract)
@@ -1557,7 +2007,11 @@ export function normalizeSave(raw: unknown): SaveState | null {
     contractsCompleted: normalizeNonNegInt(rawStats.contractsCompleted, 0),
     tournamentsWon: normalizeNonNegInt(rawStats.tournamentsWon, 0),
     heaviestCatchKg: normalizeNonNegFloat(rawStats.heaviestCatchKg, 0),
-    frenzyCatches: normalizeNonNegInt(rawStats.frenzyCatches, 0)
+    frenzyCatches: normalizeNonNegInt(rawStats.frenzyCatches, 0),
+    dishesCooked: normalizeNonNegInt(rawStats.dishesCooked, 0),
+    bossesDefeated: normalizeNonNegInt(rawStats.bossesDefeated, 0),
+    bestStreak: normalizeNonNegInt(rawStats.bestStreak, 0),
+    sonarPings: normalizeNonNegInt(rawStats.sonarPings, 0)
   };
 
   const rawSettings = isPlainObject(raw.settings) ? raw.settings : {};
@@ -1711,6 +2165,13 @@ export function normalizeSave(raw: unknown): SaveState | null {
     anglerXp,
     anglerRank,
     masteryPerks,
+    essence,
+    flowStreak,
+    equippedTitleId,
+    tackleTuning,
+    galley,
+    aquarium,
+    bossRecords,
     activeContracts,
     marketTrends,
     unlockedAchievements,
@@ -2007,5 +2468,25 @@ export function computeGearPower(state: SaveState): number {
     : 0;
   const boatP = boatLevels * 12;
 
-  return rodP + reelP + lineP + charmP + boatP;
+  let bossP = 0;
+  if (state.bossRecords) {
+    let uniqueDefeated = 0;
+    for (const [id, rec] of Object.entries(state.bossRecords)) {
+      if (
+        VALID_SEA_BOSS_IDS.has(id as SeaBossId) &&
+        rec &&
+        typeof rec.defeatedCount === 'number' &&
+        rec.defeatedCount > 0
+      ) {
+        uniqueDefeated += 1;
+      }
+    }
+    bossP += uniqueDefeated * 15;
+    const leviathan = state.bossRecords.boss_celestial_leviathan;
+    if (leviathan && typeof leviathan.defeatedCount === 'number' && leviathan.defeatedCount > 0) {
+      bossP += 120;
+    }
+  }
+
+  return rodP + reelP + lineP + charmP + boatP + bossP;
 }

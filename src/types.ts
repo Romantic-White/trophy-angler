@@ -546,7 +546,167 @@ export interface CatchRecord {
   isNewSpecies?: boolean;
   sold?: boolean;
   inLivewell?: boolean;
+  inAquarium?: boolean;
+  bossId?: SeaBossId | null;
+  bossTitle?: string;
   starFish?: StarFishCatch | null;
+}
+
+export type AquariumThemeId = 'coral_reef' | 'wreck_grotto' | 'abyss_aurora';
+
+export interface AquariumFishEntry {
+  uid: string;
+  fishId: string;
+  grade: FishGrade;
+  weightKg: number;
+  lengthCm: number;
+  crown: CrownGrade;
+  isShiny: boolean;
+  seaId: SeaId;
+  starSerial?: string;
+  addedAt: number;
+}
+
+export interface AquariumState {
+  theme: AquariumThemeId;
+  tankFish: AquariumFishEntry[]; // max 12
+  lastCollectedAt: number;
+  totalRevenueEarned: number;
+}
+
+export type GalleyDishCategory = 'grill' | 'stew' | 'sashimi' | 'feast';
+
+export interface MealBuffSpec {
+  casts: number;
+  rarityMult?: number;
+  weightMult?: number;
+  biteSpeedMult?: number;
+  tensionBonus?: number;
+  counterBonus?: number;
+  valueMult?: number;
+  bossChanceMult?: number;
+  summary: string;
+}
+
+export interface GalleyRecipeConfig {
+  id: string;
+  name: string;
+  category: GalleyDishCategory;
+  seaId: SeaId;
+  minChefLevel: number;
+  requiredFishIds: string[]; // empty means any fish from requiredAnyFromSea
+  requiredAnyFromSea?: SeaId;
+  requiredCount: number;
+  servePriceMult: number;
+  baseServeBonus: number;
+  chefXp: number;
+  mealBuff: MealBuffSpec;
+  flavorText: string;
+}
+
+export interface ActiveMealBuffState {
+  recipeId: string;
+  name: string;
+  remainingCasts: number;
+  summary: string;
+  rarityMult: number;
+  weightMult: number;
+  biteSpeedMult: number;
+  tensionBonus: number;
+  counterBonus: number;
+  valueMult: number;
+  bossChanceMult: number;
+}
+
+export interface GalleyState {
+  chefXp: number;
+  chefLevel: number;
+  dishesServed: number;
+  totalDinerCoins: number;
+  activeMeal: ActiveMealBuffState | null;
+}
+
+export type SeaBossId =
+  | 'boss_coral_koi'
+  | 'boss_mangrove_saw'
+  | 'boss_storm_marlin'
+  | 'boss_wreck_grouper'
+  | 'boss_abyss_shark'
+  | 'boss_aurora_oarfish'
+  | 'boss_celestial_leviathan';
+
+export interface SeaBossConfig {
+  id: SeaBossId;
+  seaId: SeaId;
+  speciesId: string;
+  epithet: string;
+  name: string;
+  summonHint: string;
+  preferredTimes: TimeOfDay[];
+  preferredStyle?: FishingStyle;
+  preferredChum?: ChumId;
+  weightMult: number;
+  staminaMult: number;
+  rewardCoins: number;
+  rewardXp: number;
+  rewardEssence: number;
+  relicName: string;
+  relicDesc: string;
+  relicEffect: {
+    biteSpeed?: number;
+    counterBonus?: number;
+    valueBonus?: number;
+    rarityBonus?: number;
+    tensionBonus?: number;
+    starBonus?: number;
+    allPower?: number;
+  };
+  phase1Callout: string;
+  phase2Callout: string;
+  phase3Callout: string;
+}
+
+export interface BossRecord {
+  defeatedCount: number;
+  bestWeightKg: number;
+  firstDefeatedAt: number;
+}
+
+export type GearSynergyId =
+  | 'iso_precision'
+  | 'storm_lure'
+  | 'abyss_treasure'
+  | 'star_night'
+  | 'golden_merchant'
+  | 'sovereign_hunter';
+
+export interface GearSynergyConfig {
+  id: GearSynergyId;
+  name: string;
+  tag: string;
+  requirementDesc: string;
+  effectDesc: string;
+  accent: string;
+}
+
+export type TackleTuningId =
+  | 'wind_cast'
+  | 'silk_drag'
+  | 'iron_hook'
+  | 'brass_fortune'
+  | 'star_resonance'
+  | 'boss_breaker'
+  | 'quick_strike'
+  | 'deep_sense'
+  | 'steady_hand'
+  | 'giant_lure';
+
+export interface TackleTuningConfig {
+  id: TackleTuningId;
+  name: string;
+  rarity: 'rare' | 'epic' | 'legendary';
+  effectDesc: string;
+  accent: string;
 }
 
 export interface CodexEntry {
@@ -582,6 +742,10 @@ export interface CareerStats {
   tournamentsWon: number;
   heaviestCatchKg: number;
   frenzyCatches: number;
+  dishesCooked: number;
+  bossesDefeated: number;
+  bestStreak: number;
+  sonarPings: number;
 }
 
 export interface SaveState {
@@ -624,6 +788,13 @@ export interface SaveState {
   anglerXp: number;
   anglerRank: number;
   masteryPerks: Record<MasteryPerkId, number>;
+  essence: number;
+  flowStreak: number;
+  equippedTitleId: string | null;
+  tackleTuning: TackleTuningId | null;
+  galley: GalleyState;
+  aquarium: AquariumState;
+  bossRecords: Partial<Record<SeaBossId, BossRecord>>;
   activeContracts: ActiveContract[];
   marketTrends: MarketTrend[];
   unlockedAchievements: string[];
@@ -682,6 +853,10 @@ export interface ActiveFishFight {
   counterSuccessCount: number;
   zeroOverload: boolean;
   frenzyBonus: boolean;
+  bossId?: SeaBossId | null;
+  bossPhase?: 1 | 2 | 3;
+  bossEpithet?: string;
+  staggerTimer?: number;
   isTreasureChest?: ChestTier | null;
   starFish?: StarFishCatch | null;
 }

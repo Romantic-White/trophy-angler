@@ -63,7 +63,13 @@ export type IconName =
   | 'medal'
   | 'scroll'
   | 'clock'
-  | 'sliders';
+  | 'sliders'
+  | 'chef'
+  | 'aquarium'
+  | 'boss'
+  | 'synergy'
+  | 'eye'
+  | 'eyeOff';
 
 const ICON_PATHS: Record<IconName, string> = {
   anchor:
@@ -191,7 +197,19 @@ const ICON_PATHS: Record<IconName, string> = {
   clock:
     '<circle cx="12" cy="13" r="7.8"/><path d="M10 2.8h4M12 2.8v2.4M12 9.2V13l3 1.8"/>',
   sliders:
-    '<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8.5" cy="7" r="2" fill="currentColor" fill-opacity="0.18"/><circle cx="15.5" cy="12" r="2" fill="currentColor" fill-opacity="0.18"/><circle cx="10.5" cy="17" r="2" fill="currentColor" fill-opacity="0.18"/>'
+    '<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8.5" cy="7" r="2" fill="currentColor" fill-opacity="0.18"/><circle cx="15.5" cy="12" r="2" fill="currentColor" fill-opacity="0.18"/><circle cx="10.5" cy="17" r="2" fill="currentColor" fill-opacity="0.18"/>',
+  chef:
+    '<path d="M4 13.5h16v2.2a4.3 4.3 0 0 1-4.3 4.3H8.3A4.3 4.3 0 0 1 4 15.7v-2.2Z"/><path d="M7.5 13.5V10a4.5 4.5 0 0 1 9 0v3.5"/><path d="M12 3.5v2.2M8 5l1.2 1.8M16 5l-1.2 1.8M2 13.5h20"/>',
+  aquarium:
+    '<rect x="3" y="5" width="18" height="14" rx="2.2"/><path d="M3 9.2c2.2 1 4.4-1 6.6 0s4.4-1 6.6 0c1.6.7 3.2.5 4.8 0"/><path d="M8.5 14c1.5-1.2 3.4-1.2 4.8 0 1.1-.8 2-.9 2.7-.9l-.8 1.5.8 1.5c-.7 0-1.6-.1-2.7-.9-1.4 1.2-3.3 1.2-4.8 0Z"/><circle cx="6.2" cy="12" r="0.7"/>',
+  boss:
+    '<path d="M3.5 15.5 6 7l4.5 3.5L12 5l1.5 5.5L18 7l2.5 8.5-3.2 4H6.7l-3.2-4Z"/><path d="M8.5 14.5h2M13.5 14.5h2M9.5 17.5h5"/>',
+  synergy:
+    '<circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="4.8" r="2"/><circle cx="18.2" cy="15.8" r="2"/><circle cx="5.8" cy="15.8" r="2"/><path d="M12 6.8v2M16.5 14.8l-1.8-1.1M7.5 14.8l1.8-1.1"/>',
+  eye:
+    '<path d="M2.5 12s3.6-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.6 6.5-9.5 6.5S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff:
+    '<path d="M3 3l18 18"/><path d="M10.6 5.7A9.7 9.7 0 0 1 12 5.5c5.9 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3.3 4.1"/><path d="M6.4 6.8A16.8 16.8 0 0 0 2.5 12s3.6 6.5 9.5 6.5c1.5 0 2.9-.3 4.1-.9"/>'
 };
 
 export function icon(name: IconName, size = 16, className = ''): string {
@@ -199,153 +217,13 @@ export function icon(name: IconName, size = 16, className = ''): string {
   return `<svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name]}</svg>`;
 }
 
-let portraitClipSeq = 0;
+const NPC_ALT: Record<NpcId, string> = {
+  captain_ahai: '阿海叔',
+  aunt_lin: '林姨',
+  dr_zhou: '周博士',
+  master_chen: '陈师傅'
+};
 
 export function npcPortraitSvg(npcId: NpcId): string {
-  const clipId = `npc-clip-${npcId}-${++portraitClipSeq}`;
-  const frameOuter = `
-    <circle cx="32" cy="32" r="30" fill="#231a12" stroke="#c9a45c" stroke-width="2.4"/>
-    <circle cx="32" cy="32" r="26.5" fill="none" stroke="#e8cb88" stroke-opacity="0.55" stroke-width="0.9"/>
-    <circle cx="32" cy="4.2" r="1.1" fill="#e8cb88"/>
-    <circle cx="32" cy="59.8" r="1.1" fill="#e8cb88"/>
-    <circle cx="4.2" cy="32" r="1.1" fill="#e8cb88"/>
-    <circle cx="59.8" cy="32" r="1.1" fill="#e8cb88"/>
-  `;
-
-  if (npcId === 'captain_ahai') {
-    return `<svg class="npc-portrait-svg" viewBox="0 0 64 64" width="56" height="56" aria-hidden="true">
-      <defs>
-        <clipPath id="${clipId}"><circle cx="32" cy="32" r="25.5"/></clipPath>
-      </defs>
-      ${frameOuter}
-      <g clip-path="url(#${clipId})">
-        <rect x="6" y="6" width="52" height="52" fill="#172d3a"/>
-        <path d="M6 42 Q20 38 32 41 T58 40 V58 H6 Z" fill="#10212b"/>
-        <!-- Wool peacoat & turtleneck -->
-        <path d="M12 60 C14 48 21 44 32 44 C43 44 50 48 52 60 Z" fill="#1d2f40" stroke="#0d1720" stroke-width="1.2"/>
-        <rect x="26" y="42" width="12" height="7" rx="2" fill="#2e4152"/>
-        <!-- Weathered face -->
-        <ellipse cx="32" cy="30" rx="10.5" ry="11.5" fill="#d9a679"/>
-        <!-- Thick salt-and-pepper beard & mustache -->
-        <path d="M21.5 31 C21.5 41 25.5 46.5 32 47 C38.5 46.5 42.5 41 42.5 31 C40 34 37.5 35.5 32 35.5 C26.5 35.5 24 34 21.5 31 Z" fill="#cfd4d6" stroke="#8f9aa0" stroke-width="0.9"/>
-        <path d="M25.5 34.5 Q29 32.2 32 34.2 Q35 32.2 38.5 34.5 Q35 37 32 35.6 Q29 37 25.5 34.5 Z" fill="#eef1f2"/>
-        <!-- Eyes & seasoned brows -->
-        <path d="M25.5 27.5 h4.2 M34.3 27.5 h4.2" stroke="#5b544c" stroke-width="1.8" stroke-linecap="round"/>
-        <circle cx="27.8" cy="30" r="1.25" fill="#231a12"/>
-        <circle cx="36.2" cy="30" r="1.25" fill="#231a12"/>
-        <path d="M32 29.5 v3.3 l1.4 0.8" fill="none" stroke="#b37e54" stroke-width="1.2" stroke-linecap="round"/>
-        <!-- Captain peaked cap -->
-        <path d="M18 22.5 C20 14 25 11.5 32 11.5 C39 11.5 44 14 46 22.5 Z" fill="#182738" stroke="#0d1620" stroke-width="1.1"/>
-        <rect x="20" y="21.2" width="24" height="3.2" rx="1.2" fill="#c9a45c"/>
-        <path d="M17.5 24 C23 26.8 41 26.8 46.5 24 C43 22.5 21 22.5 17.5 24 Z" fill="#101822"/>
-        <!-- Brass anchor insignia on cap -->
-        <path d="M32 14.5 v4.2 M30 16.2 h4 M29.5 17.8 a2.5 2.5 0 0 0 5 0" fill="none" stroke="#e8cb88" stroke-width="1.1" stroke-linecap="round"/>
-        <!-- Curved briar pipe + smoke wisp -->
-        <path d="M35.5 36.2 L44.5 38.6 C46.5 39.2 48.2 38 48.2 36.2 v-1.4 h-3.5 v2.1" fill="#5e341c" stroke="#2c160a" stroke-width="1" stroke-linejoin="round"/>
-        <path d="M46.8 32.5 C45.8 30.2 48.8 29.2 47.5 26.8 C46.8 25.5 49 24.4 49.5 23" fill="none" stroke="#e8decb" stroke-opacity="0.72" stroke-width="1.3" stroke-linecap="round"/>
-      </g>
-      <circle cx="32" cy="32" r="25.5" fill="none" stroke="#a68240" stroke-width="1.3"/>
-    </svg>`;
-  }
-
-  if (npcId === 'aunt_lin') {
-    return `<svg class="npc-portrait-svg" viewBox="0 0 64 64" width="56" height="56" aria-hidden="true">
-      <defs>
-        <clipPath id="${clipId}"><circle cx="32" cy="32" r="25.5"/></clipPath>
-      </defs>
-      ${frameOuter}
-      <g clip-path="url(#${clipId})">
-        <rect x="6" y="6" width="52" height="52" fill="#2c3e45"/>
-        <circle cx="48" cy="18" r="10" fill="#e2a840" fill-opacity="0.22"/>
-        <!-- Cream blouse & harbor indigo apron -->
-        <path d="M13 60 C15 47 22 43 32 43 C42 43 49 47 51 60 Z" fill="#efe3cd"/>
-        <path d="M21 44 L23 60 H41 L43 44 Z" fill="#2a526e"/>
-        <path d="M24 44 V49 M40 44 V49" stroke="#1b374a" stroke-width="1.5"/>
-        <!-- Headscarf back drape -->
-        <path d="M17 31 C16 18 23 12 32 12 C41 12 48 18 47 31 L49 41 L40 39 L24 39 L15 41 Z" fill="#b84a39" stroke="#7d2c20" stroke-width="1.1"/>
-        <!-- Hair bangs -->
-        <path d="M21.5 24 C23 18 27 16.5 32 16.5 C37 16.5 41 18 42.5 24 C39 21 35 20.5 32 21.5 C29 20.5 25 21 21.5 24 Z" fill="#2d221c"/>
-        <!-- Warm face -->
-        <ellipse cx="32" cy="31" rx="10.2" ry="11" fill="#e6b892"/>
-        <!-- Rosy cheeks & kind crescent smiling eyes -->
-        <ellipse cx="25.5" cy="33.5" rx="2.3" ry="1.3" fill="#d97568" fill-opacity="0.45"/>
-        <ellipse cx="38.5" cy="33.5" rx="2.3" ry="1.3" fill="#d97568" fill-opacity="0.45"/>
-        <path d="M25.5 29.8 Q27.8 27.6 30 29.8 M34 29.8 Q36.2 27.6 38.5 29.8" fill="none" stroke="#2c1d14" stroke-width="1.6" stroke-linecap="round"/>
-        <path d="M28.2 35.5 Q32 39.2 35.8 35.5" fill="none" stroke="#8a3c2d" stroke-width="1.6" stroke-linecap="round"/>
-        <!-- Patterned headscarf band & side knot -->
-        <path d="M18.5 22.5 Q32 17 45.5 22.5 L44.5 25.8 Q32 20.8 19.5 25.8 Z" fill="#d4634f"/>
-        <circle cx="44.5" cy="24.5" r="2.8" fill="#b84a39" stroke="#e8cb88" stroke-width="0.9"/>
-        <!-- Woven harbor fish basket rim at bottom-right -->
-        <path d="M40 50 Q48 48 56 51 L54 60 H40 Z" fill="#c99b56" stroke="#785624" stroke-width="1.1"/>
-        <path d="M42 54 H55 M45 50 V60 M50 50 V60" stroke="#785624" stroke-width="0.9"/>
-      </g>
-      <circle cx="32" cy="32" r="25.5" fill="none" stroke="#a68240" stroke-width="1.3"/>
-    </svg>`;
-  }
-
-  if (npcId === 'dr_zhou') {
-    return `<svg class="npc-portrait-svg" viewBox="0 0 64 64" width="56" height="56" aria-hidden="true">
-      <defs>
-        <clipPath id="${clipId}"><circle cx="32" cy="32" r="25.5"/></clipPath>
-      </defs>
-      ${frameOuter}
-      <g clip-path="url(#${clipId})">
-        <rect x="6" y="6" width="52" height="52" fill="#1d302f"/>
-        <!-- Subtle specimen chart grid lines -->
-        <path d="M6 20 H58 M6 36 H58 M20 6 V58 M44 6 V58" stroke="#c9a45c" stroke-opacity="0.12" stroke-width="0.8"/>
-        <!-- Olive tweed field jacket & cream shirt + burgundy tie -->
-        <path d="M13 60 C15 47 22 43 32 43 C42 43 49 47 51 60 Z" fill="#4f563c" stroke="#2d3322" stroke-width="1.1"/>
-        <polygon points="27 43 37 43 32 54" fill="#f0e6d2"/>
-        <polygon points="30.8 45 33.2 45 32.8 53 31.2 53" fill="#8e3b33"/>
-        <!-- Neat parted dark scholar hair -->
-        <path d="M20.5 29 C20 18 25 13 32.5 13 C40 13 44 17.5 43.5 29 Z" fill="#231c18"/>
-        <!-- Face -->
-        <ellipse cx="32" cy="30.5" rx="9.8" ry="11.2" fill="#e8c39e"/>
-        <path d="M22 23.5 C26 19 34 18 42 22.5 C40 16.5 34 14.5 28 15.5 C23.5 16.5 21.5 20 22 23.5 Z" fill="#231c18"/>
-        <!-- Round brass spectacles -->
-        <circle cx="27.5" cy="30" r="3.6" fill="#d9f0f4" fill-opacity="0.28" stroke="#c9a45c" stroke-width="1.4"/>
-        <circle cx="36.5" cy="30" r="3.6" fill="#d9f0f4" fill-opacity="0.28" stroke="#c9a45c" stroke-width="1.4"/>
-        <path d="M31.1 30 h1.8 M23.9 29.6 l-1.8-.5 M40.1 29.6 l1.8-.5" stroke="#c9a45c" stroke-width="1.3"/>
-        <circle cx="27.6" cy="30" r="1.15" fill="#231a12"/>
-        <circle cx="36.4" cy="30" r="1.15" fill="#231a12"/>
-        <path d="M29.5 36.2 Q32 37.8 34.5 36.2" fill="none" stroke="#7d5238" stroke-width="1.4" stroke-linecap="round"/>
-        <!-- Brass field loupe held beside cheek -->
-        <path d="M46.5 42.5 L51.5 51" stroke="#7d5228" stroke-width="2.6" stroke-linecap="round"/>
-        <circle cx="44.5" cy="38.5" r="4.8" fill="#82ced9" fill-opacity="0.35" stroke="#e8cb88" stroke-width="1.8"/>
-        <path d="M42.5 36.8 Q44 35.5 46 36.5" fill="none" stroke="#ffffff" stroke-opacity="0.7" stroke-width="1.1" stroke-linecap="round"/>
-      </g>
-      <circle cx="32" cy="32" r="25.5" fill="none" stroke="#a68240" stroke-width="1.3"/>
-    </svg>`;
-  }
-
-  // master_chen: Artisan rod-maker with bamboo rod shaft & brass calipers
-  return `<svg class="npc-portrait-svg" viewBox="0 0 64 64" width="56" height="56" aria-hidden="true">
-    <defs>
-      <clipPath id="${clipId}"><circle cx="32" cy="32" r="25.5"/></clipPath>
-    </defs>
-    ${frameOuter}
-    <g clip-path="url(#${clipId})">
-      <rect x="6" y="6" width="52" height="52" fill="#2d1f14"/>
-      <circle cx="18" cy="18" r="14" fill="#e2a840" fill-opacity="0.14"/>
-      <!-- Sectioned split-bamboo rod behind shoulder -->
-      <path d="M46 10 L54 56" stroke="#c99b4a" stroke-width="3.2" stroke-linecap="round"/>
-      <path d="M46.8 18 L49.8 17.5 M48.8 30 L51.8 29.5 M50.8 42 L53.8 41.5" stroke="#5c3a14" stroke-width="1.5"/>
-      <!-- Craftsman leather apron over linen work shirt -->
-      <path d="M12 60 C14 47 21 43 32 43 C43 43 50 47 52 60 Z" fill="#6b513a"/>
-      <path d="M22 44 L23 60 H41 L42 44 Z" fill="#462b19" stroke="#29170c" stroke-width="1"/>
-      <!-- Silver-streaked hair & artisan headband -->
-      <path d="M20.5 29 C20 17.5 25 13.5 32 13.5 C39 13.5 44 17.5 43.5 29 Z" fill="#47423e"/>
-      <ellipse cx="32" cy="31" rx="10" ry="11" fill="#d9a87e"/>
-      <path d="M21.5 22.8 Q32 20 42.5 22.8 L42 25.4 Q32 22.8 22 25.4 Z" fill="#8f3c2e" stroke="#e8cb88" stroke-width="0.7"/>
-      <!-- Focused craftsman brows, eyes & trimmed goatee -->
-      <path d="M25.4 28.4 l4.2 0.7 M38.6 28.4 l-4.2 0.7" stroke="#3c352f" stroke-width="1.7" stroke-linecap="round"/>
-      <circle cx="27.8" cy="30.6" r="1.2" fill="#231a12"/>
-      <circle cx="36.2" cy="30.6" r="1.2" fill="#231a12"/>
-      <path d="M28.8 36.2 Q32 37 35.2 36.2" fill="none" stroke="#6d4329" stroke-width="1.4" stroke-linecap="round"/>
-      <path d="M28.5 39.2 Q32 43.5 35.5 39.2 Q32 40.5 28.5 39.2 Z" fill="#5e5852"/>
-      <!-- Brass calipers icon at lower left -->
-      <path d="M13 55 L19 44 L24 55 M16 50 H21.5" fill="none" stroke="#e8cb88" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-    </g>
-    <circle cx="32" cy="32" r="25.5" fill="none" stroke="#a68240" stroke-width="1.3"/>
-  </svg>`;
+  return `<span class="npc-portrait-frame" aria-hidden="true"><img class="npc-portrait-img" src="./assets/npcs/${npcId}.jpg" alt="${NPC_ALT[npcId]}" loading="lazy" /></span>`;
 }

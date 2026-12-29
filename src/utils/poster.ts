@@ -1,4 +1,5 @@
 import {
+  ACHIEVEMENT_MAP,
   ANGLER_RANKS,
   APP_VERSION,
   AUTHOR_SIGNATURE,
@@ -9,6 +10,8 @@ import {
   PITY_MAX,
   RARITIES,
   ROD_MAP,
+  SEA_BOSSES,
+  SEA_BOSS_MAP,
   SEA_MAP,
   TIDE_PHASE_META,
   TIME_OF_DAY_META,
@@ -977,9 +980,171 @@ function getCrownLabel(crown: CrownGrade): { title: string; stamp: string; isGil
 }
 
 /**
+ * Draws a prominent vermilion-gold sovereign crest seal strip across the top-right header
+ * for Sea Sovereign (七海霸主) trophy specimen plates.
+ */
+function drawBossCrestStrip(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  bossSubtitle: string
+): void {
+  const cy = y + h / 2;
+  ctx.save();
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(48, 12, 10, 0.28)';
+  ctx.shadowBlur = 7;
+  ctx.shadowOffsetY = 2;
+  roundRectPath(ctx, x, y, w, h, 4);
+  ctx.fillStyle = '#731513';
+  ctx.fill();
+  ctx.restore();
+
+  const bgGrad = ctx.createLinearGradient(x, y, x + w, y + h);
+  bgGrad.addColorStop(0, '#6e1312');
+  bgGrad.addColorStop(0.32, '#a3221c');
+  bgGrad.addColorStop(0.62, '#b82c22');
+  bgGrad.addColorStop(1, '#6b1211');
+  roundRectPath(ctx, x, y, w, h, 4);
+  ctx.fillStyle = bgGrad;
+  ctx.fill();
+
+  ctx.save();
+  roundRectPath(ctx, x, y, w, h, 4);
+  ctx.clip();
+  const sheen = ctx.createLinearGradient(x, y, x, y + h * 0.55);
+  sheen.addColorStop(0, 'rgba(255, 226, 152, 0.2)');
+  sheen.addColorStop(1, 'rgba(255, 226, 152, 0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(x, y, w, h * 0.55);
+  ctx.restore();
+
+  ctx.strokeStyle = '#e5be62';
+  ctx.lineWidth = 1.6;
+  roundRectPath(ctx, x, y, w, h, 4);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(248, 222, 148, 0.56)';
+  ctx.lineWidth = 0.75;
+  roundRectPath(ctx, x + 3.5, y + 3.5, w - 7, h - 7, 2);
+  ctx.stroke();
+
+  const crestX = x + 22;
+  ctx.beginPath();
+  ctx.arc(crestX, cy, 11.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#520e0d';
+  ctx.fill();
+  ctx.strokeStyle = '#ecc86e';
+  ctx.lineWidth = 1.25;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(crestX, cy, 8.8, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(246, 218, 144, 0.6)';
+  ctx.lineWidth = 0.65;
+  ctx.stroke();
+
+  drawCrownGlyph(ctx, crestX, cy + 0.5, 0.46, '#f6d57a', '#6b440c');
+
+  const mainLabel = '七海霸主 · 猎获特证';
+  const mainX = x + 41;
+  ctx.save();
+  ctx.shadowColor = 'rgba(28, 5, 4, 0.58)';
+  ctx.shadowBlur = 1.5;
+  ctx.shadowOffsetY = 1;
+  ctx.fillStyle = '#fff1c9';
+  ctx.font = `bold 15.5px ${FONT_SERIF}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(mainLabel, mainX, cy + 0.5);
+  const mainW = ctx.measureText(mainLabel).width;
+  ctx.restore();
+
+  const dividerX = mainX + mainW + 12;
+  drawDiamond(ctx, dividerX, cy, 3.2, 3.2, '#ecc76b');
+
+  const subRightX = x + w - 13;
+  const subMaxW = Math.max(60, subRightX - (dividerX + 10));
+  const isLatinSub = /^[A-Za-z0-9\s·-]+$/.test(bossSubtitle);
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(28, 5, 4, 0.5)';
+  ctx.shadowBlur = 1;
+  ctx.shadowOffsetY = 0.8;
+  ctx.fillStyle = '#f7da8c';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  drawFittedSingleLine(
+    ctx,
+    bossSubtitle,
+    subRightX,
+    cy + 0.5,
+    subMaxW,
+    (sz) => `bold ${sz}px ${isLatinSub ? FONT_LATIN : FONT_SERIF}`,
+    isLatinSub ? 11.5 : 13,
+    10
+  );
+  ctx.restore();
+
+  ctx.restore();
+}
+
+/**
+ * Draws a compact archival brass-bordered nameplate for the angler's worn title.
+ */
+function drawAnglerTitleBadge(
+  ctx: CanvasRenderingContext2D,
+  anchorX: number,
+  centerY: number,
+  maxWidth: number,
+  title: string,
+  align: 'left' | 'right'
+): void {
+  const label = `持证钓手：${title}`;
+  const padLeft = 18;
+  const padRight = 10;
+  const badgeH = 22;
+
+  ctx.save();
+  let fontSize = 12.5;
+  ctx.font = `bold ${fontSize}px ${FONT_SERIF}`;
+  const textMaxW = Math.max(40, maxWidth - padLeft - padRight);
+  while (fontSize > 10.5 && ctx.measureText(label).width > textMaxW) {
+    fontSize -= 0.5;
+    ctx.font = `bold ${fontSize}px ${FONT_SERIF}`;
+  }
+  const fitted = truncateText(ctx, label, textMaxW);
+  const textW = ctx.measureText(fitted).width;
+  const badgeW = Math.min(maxWidth, Math.ceil(textW + padLeft + padRight));
+  const bx = align === 'right' ? anchorX - badgeW : anchorX;
+  const by = centerY - badgeH / 2;
+
+  roundRectPath(ctx, bx, by, badgeW, badgeH, 3);
+  ctx.fillStyle = 'rgba(201, 164, 92, 0.2)';
+  ctx.fill();
+  ctx.strokeStyle = '#b58c44';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  drawDiamond(ctx, bx + 9, centerY, 3, 3, '#a8322c');
+
+  ctx.fillStyle = '#4a2b10';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(fitted, bx + padLeft, centerY + 0.5);
+  ctx.restore();
+}
+
+/**
  * Generates a 1200x720 19th-Century Maritime Naturalist Specimen Plate Certificate PNG.
  */
-export async function generateTrophyPosterDataUrl(record: CatchRecord): Promise<string> {
+export async function generateTrophyPosterDataUrl(
+  record: CatchRecord,
+  anglerTitle?: string | null
+): Promise<string> {
   const species = FISH_MAP[record.fishId];
   const sea = SEA_MAP[record.seaId] ?? SEA_MAP.coral;
   const rarity = RARITIES[record.rarity] ?? RARITIES.common;
@@ -988,6 +1153,12 @@ export async function generateTrophyPosterDataUrl(record: CatchRecord): Promise<
   const styleMeta = FISHING_STYLE_META[record.style] ?? FISHING_STYLE_META.float;
   const timeMeta = record.timeOfDay ? TIME_OF_DAY_META[record.timeOfDay] : null;
   const rarityInk = RARITY_ARCHIVAL_INK[rarity.id] ?? '#5c4631';
+  const bossConfig = record.bossId ? SEA_BOSS_MAP[record.bossId] : undefined;
+  const cleanBossTitle = record.bossTitle?.trim() || '';
+  const isBossCatch = Boolean(record.bossId || cleanBossTitle);
+  const bossSubtitle =
+    cleanBossTitle || bossConfig?.name || bossConfig?.epithet || 'SOVEREIGN SEAL';
+  const cleanAnglerTitle = anglerTitle?.trim() || '';
 
   const [bgImg] = await Promise.all([
     loadImage(sea.bgAsset),
@@ -1029,13 +1200,32 @@ export async function generateTrophyPosterDataUrl(record: CatchRecord): Promise<
   ctx.fillStyle = '#4a3520';
   ctx.font = `bold 17px ${FONT_SERIF}`;
   ctx.textBaseline = 'middle';
-  ctx.fillText('沧溟海洋博物志 · 渔获标本检定图版', 64, 75);
+  ctx.fillText('沧溟海洋博物志 · 渔获标本检定图版', 64, isBossCatch ? 71 : 75);
 
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#7d5f3c';
-  ctx.font = `bold 13px ${FONT_MONO}`;
-  ctx.fillText(`PLATE NO. ${plateNo}  ·  ${sea.regionCode}  ·  CERT #${certCode}`, W - 64, 75);
+  if (isBossCatch) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#7d5f3c';
+    drawFittedSingleLine(
+      ctx,
+      `PLATE ${plateNo} · ${sea.regionCode} · #${certCode}`,
+      638,
+      71,
+      270,
+      (sz) => `bold ${sz}px ${FONT_MONO}`,
+      12,
+      10
+    );
+  } else {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#7d5f3c';
+    ctx.font = `bold 13px ${FONT_MONO}`;
+    ctx.fillText(`PLATE NO. ${plateNo}  ·  ${sea.regionCode}  ·  CERT #${certCode}`, W - 64, 75);
+  }
   ctx.restore();
+
+  if (isBossCatch) {
+    drawBossCrestStrip(ctx, 668, 53, W - 64 - 668, 34, bossSubtitle);
+  }
 
   // Masthead double rule
   ctx.strokeStyle = 'rgba(122, 92, 54, 0.52)';
@@ -1523,20 +1713,39 @@ export async function generateTrophyPosterDataUrl(record: CatchRecord): Promise<
   ctx.stroke();
 
   ctx.save();
+  const footerCenterY = 656;
+  const leftFooterText = `捕捞记录：${dateStr}   ·   图版编号 PLATE-${plateNo}`;
+  const rightFooterText = `神竿钓王 · 沧溟海钓录 ${APP_VERSION} · ${AUTHOR_SIGNATURE}`;
+
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#6e563c';
   ctx.font = `13px ${FONT_SANS}`;
-  ctx.fillText(`捕捞记录：${dateStr}   ·   图版编号 PLATE-${plateNo}`, 64, 657);
+  ctx.fillText(leftFooterText, 64, footerCenterY);
+  const leftFooterW = ctx.measureText(leftFooterText).width;
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#362413';
   ctx.font = `bold 16px ${FONT_SERIF}`;
-  ctx.fillText(
-    `神竿钓王 · 沧溟海钓录 ${APP_VERSION} · ${AUTHOR_SIGNATURE}`,
-    W - 64,
-    657
-  );
+  ctx.fillText(rightFooterText, W - 64, footerCenterY);
+  const rightFooterW = ctx.measureText(rightFooterText).width;
   ctx.restore();
+
+  if (cleanAnglerTitle) {
+    const sigLeftX = W - 64 - rightFooterW;
+    const badgeAnchorRightX = sigLeftX - 24;
+    const badgeMaxW = badgeAnchorRightX - (64 + leftFooterW + 16);
+    if (badgeMaxW >= 90) {
+      drawAnglerTitleBadge(
+        ctx,
+        badgeAnchorRightX,
+        footerCenterY,
+        badgeMaxW,
+        cleanAnglerTitle,
+        'right'
+      );
+      drawDiamond(ctx, sigLeftX - 12, footerCenterY, 2.8, 2.8, '#b88f46');
+    }
+  }
 
   return canvas.toDataURL('image/png');
 }
@@ -1556,6 +1765,16 @@ export async function generateLivewellReportDataUrl(
     ANGLER_RANKS.find((r) => r.rank === rankNo) ??
     ANGLER_RANKS[Math.min(ANGLER_RANKS.length - 1, rankNo - 1)] ??
     ANGLER_RANKS[0];
+  const equippedAchievement =
+    state.equippedTitleId && state.equippedTitleId in ACHIEVEMENT_MAP
+      ? ACHIEVEMENT_MAP[state.equippedTitleId]
+      : null;
+  const equippedTitle = equippedAchievement?.badgeTitle ?? null;
+  const totalBossCount = SEA_BOSSES.length;
+  const defeatedBossCount = SEA_BOSSES.reduce((acc, boss) => {
+    const rec = state.bossRecords?.[boss.id];
+    return acc + (rec && rec.defeatedCount > 0 ? 1 : 0);
+  }, 0);
 
   const stacks = Object.values(lw.stacks).sort((a, b) => {
     const gDiff = GRADE_ORDER.indexOf(b.grade) - GRADE_ORDER.indexOf(a.grade);
@@ -1655,7 +1874,7 @@ export async function generateLivewellReportDataUrl(
   const tideMeta = state.tidePhase ? TIDE_PHASE_META[state.tidePhase] : null;
   const seaCondition =
     timeMeta && tideMeta ? `  ·  海况：${timeMeta.shortLabel} / ${tideMeta.shortLabel}` : '';
-  const metaLine = `海域：${sea.name}  ·  执竿：${rod.name}（战力 ${computeGearPower(state)}）  ·  本轮航时 ${elapsedMin} 分钟${seaCondition}`;
+  const metaLine = `海域：${sea.name}  ·  执竿：${rod.name}（战力 ${computeGearPower(state)}）  ·  本轮航时 ${elapsedMin} 分钟${seaCondition}  ·  已伏霸主 ${defeatedBossCount}/${totalBossCount}`;
 
   ctx.fillStyle = '#5c4631';
   drawFittedSingleLine(
@@ -1665,8 +1884,8 @@ export async function generateLivewellReportDataUrl(
     142,
     contentW - 96,
     (sz) => `${sz}px ${FONT_SANS}`,
-    14.5,
-    12
+    14,
+    11
   );
   ctx.restore();
 
@@ -1697,65 +1916,86 @@ export async function generateLivewellReportDataUrl(
   ctx.lineTo(contentX + contentW, 159);
   ctx.stroke();
 
-  // 5. Header Summary Strip (5 Archival Ledger Boxes)
+  // 5. Header Summary Strip (5 Archival Ledger Boxes, plus Worn Title Plaque when equipped)
   const summaryY = 170;
   const summaryH = 74;
   const summaryGap = 10;
+  const summaryWidths = equippedTitle
+    ? [156, 118, 118, 214, 164]
+    : [196, 148, 148, 232, 196];
   const summaryItems: Array<{
     label: string;
     value: string;
     sub?: string;
     width: number;
     ink: string;
+    bgFill?: string;
+    borderStroke?: string;
+    accentBar?: string;
+    useSerifValue?: boolean;
   }> = [
     {
       label: '本轮总估值',
       value: `${lw.totalValue.toLocaleString()}`,
       sub: '渔币折算',
-      width: 196,
+      width: summaryWidths[0],
       ink: '#8a560b'
     },
     {
       label: '入护条数',
       value: `${lw.totalCaught} 尾`,
       sub: `${stacks.length} 组品阶`,
-      width: 148,
+      width: summaryWidths[1],
       ink: '#1e5266'
     },
     {
       label: '编号星鱼',
       value: `${starFishes.length} 尾`,
       sub: `星库总计 ${state.starVault.length}`,
-      width: 148,
+      width: summaryWidths[2],
       ink: '#8a1f24'
     },
     {
       label: '保底进度',
       value: `箱${state.pity.chest}/${PITY_MAX.chest} · SSR${state.pity.ssr}/${PITY_MAX.ssr}`,
       sub: `星鱼保底 ${state.pity.urStar}/${PITY_MAX.urStar}`,
-      width: 232,
+      width: summaryWidths[3],
       ink: '#583069'
     },
     {
       label: '船长段位',
       value: `Lv.${rankInfo.rank} ${rankInfo.title}`,
       sub: `生涯 ${state.totalCatches.toLocaleString()} 尾`,
-      width: 196,
+      width: summaryWidths[4],
       ink: '#2b4f3e'
     }
   ];
+
+  if (equippedTitle) {
+    summaryItems.push({
+      label: '佩戴称号',
+      value: equippedTitle,
+      sub: equippedAchievement?.title ?? '持证荣誉',
+      width: 140,
+      ink: '#7d1e1a',
+      bgFill: '#fbf1d8',
+      borderStroke: '#b88635',
+      accentBar: '#a62620',
+      useSerifValue: true
+    });
+  }
 
   let sxCursor = contentX;
   for (const item of summaryItems) {
     ctx.save();
     roundRectPath(ctx, sxCursor, summaryY, item.width, summaryH, 4);
-    ctx.fillStyle = '#faf4e6';
+    ctx.fillStyle = item.bgFill ?? '#faf4e6';
     ctx.fill();
-    ctx.strokeStyle = '#bfa47a';
+    ctx.strokeStyle = item.borderStroke ?? '#bfa47a';
     ctx.lineWidth = 1.1;
     ctx.stroke();
 
-    ctx.fillStyle = '#c9a45c';
+    ctx.fillStyle = item.accentBar ?? '#c9a45c';
     ctx.fillRect(sxCursor + 1, summaryY + 1, item.width - 2, 2.5);
 
     ctx.fillStyle = '#7d5f3c';
@@ -1765,15 +2005,16 @@ export async function generateLivewellReportDataUrl(
 
     ctx.fillStyle = item.ink;
     ctx.textBaseline = 'alphabetic';
+    const valueFont = item.useSerifValue ? FONT_SERIF : FONT_MONO;
     drawFittedSingleLine(
       ctx,
       item.value,
       sxCursor + 12,
       summaryY + 48,
       item.width - 22,
-      (sz) => `bold ${sz}px ${FONT_MONO}`,
-      20,
-      13.5
+      (sz) => `bold ${sz}px ${valueFont}`,
+      item.useSerifValue ? 19 : 20,
+      13
     );
 
     if (item.sub) {
@@ -2115,11 +2356,15 @@ export async function generateLivewellReportDataUrl(
   ctx.stroke();
 
   const nowStr = formatDateTime(Date.now());
+  const issuedText = `签发时间：${nowStr}`;
+  const rightSigText = `神竿钓王 · 沧溟海钓录 ${APP_VERSION} · ${AUTHOR_SIGNATURE}`;
+
   ctx.save();
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#4a3520';
   ctx.font = `bold 14px ${FONT_SANS}`;
-  ctx.fillText(`签发时间：${nowStr}`, contentX, footerRuleY + 32);
+  ctx.fillText(issuedText, contentX, footerRuleY + 32);
+  const issuedW = ctx.measureText(issuedText).width;
 
   ctx.fillStyle = '#7d5f3c';
   ctx.font = `12.5px ${FONT_SANS}`;
@@ -2144,11 +2389,8 @@ export async function generateLivewellReportDataUrl(
   ctx.textAlign = 'right';
   ctx.fillStyle = '#2e1f11';
   ctx.font = `bold 17px ${FONT_SERIF}`;
-  ctx.fillText(
-    `神竿钓王 · 沧溟海钓录 ${APP_VERSION} · ${AUTHOR_SIGNATURE}`,
-    contentX + contentW - 54,
-    footerRuleY + 33
-  );
+  ctx.fillText(rightSigText, contentX + contentW - 54, footerRuleY + 33);
+  const rightSigW = ctx.measureText(rightSigText).width;
 
   ctx.fillStyle = '#7d5f3c';
   ctx.font = `italic 12px ${FONT_LATIN}`;
@@ -2158,6 +2400,15 @@ export async function generateLivewellReportDataUrl(
     footerRuleY + 53
   );
   ctx.restore();
+
+  if (equippedTitle) {
+    const badgeLeftX = contentX + issuedW + 14;
+    const rightSigLeftX = contentX + contentW - 54 - rightSigW;
+    const badgeMaxW = rightSigLeftX - 18 - badgeLeftX;
+    if (badgeMaxW >= 90) {
+      drawAnglerTitleBadge(ctx, badgeLeftX, footerRuleY + 27, badgeMaxW, equippedTitle, 'left');
+    }
+  }
 
   return canvas.toDataURL('image/png');
 }

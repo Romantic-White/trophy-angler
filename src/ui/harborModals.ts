@@ -6,6 +6,7 @@ import {
   DRIFT_BOTTLES,
   FISH_MAP,
   FISH_SPECIES,
+  GALLEY_RECIPES,
   HARBOR_NPCS,
   MASTERY_PERKS,
   POTION_MAP,
@@ -25,12 +26,20 @@ import type {
   MarketTrend,
   MasteryBranch,
   MasteryPerkConfig,
+  SeaId,
   TournamentConfig
 } from '../types';
 import { getFishAssetUrl } from '../utils/fishArt';
+import { renderBossTabContent, renderGalleyTabContent } from './galleyAquariumModals';
 import { icon, npcPortraitSvg, type IconName } from './icons';
 
-export type HarborTab = 'contracts' | 'market' | 'tournaments' | 'career';
+export type HarborTab =
+  | 'contracts'
+  | 'market'
+  | 'galley'
+  | 'bosses'
+  | 'tournaments'
+  | 'career';
 export type CareerSubTab = 'mastery' | 'achievements' | 'bottles';
 
 const MARKET_REFRESH_COST = 60;
@@ -796,13 +805,37 @@ function renderAchievementsSubTab(ctrl: GameController): string {
                 }
               </div>
 
-              <div style="margin-top:auto;padding-top:6px;">
+              <div style="margin-top:auto;padding-top:6px;display:flex;flex-direction:column;gap:6px;">
                 ${
-                  canClaim
-                    ? `<button class="btn-gold" style="width:100%;padding:6px 10px;font-size:12px;" data-action="claim-achievement" data-id="${escapeHtml(a.id)}">${icon('medal', 13)} 领取奖励</button>`
-                    : claimed
-                      ? `<span style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;color:var(--verdigris);">${icon('check', 13)} 奖赏已收讫</span>`
-                      : `<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--text-muted);">${icon('lock', 12)} 尚未达成</span>`
+                  (() => {
+                    const isEquipped = s.equippedTitleId === a.id;
+                    const titleBtn = `
+                      <button class="title-select-btn ${isEquipped ? 'equipped' : ''}" data-action="equip-title" data-id="${escapeHtml(a.id)}">
+                        ${icon(isEquipped ? 'check' : 'medal', 12)} ${
+                          isEquipped ? `已佩戴「${escapeHtml(a.badgeTitle)}」` : '佩戴称号'
+                        }
+                      </button>
+                    `;
+                    if (canClaim) {
+                      return `
+                        <button class="btn-gold" style="width:100%;padding:6px 10px;font-size:12px;" data-action="claim-achievement" data-id="${escapeHtml(a.id)}">${icon('medal', 13)} 领取奖励</button>
+                        <button class="title-select-btn ${isEquipped ? 'equipped' : ''}" style="width:100%;" data-action="equip-title" data-id="${escapeHtml(a.id)}">
+                          ${icon(isEquipped ? 'check' : 'medal', 12)} ${
+                            isEquipped ? `已佩戴「${escapeHtml(a.badgeTitle)}」` : '佩戴称号'
+                          }
+                        </button>
+                      `;
+                    }
+                    if (claimed) {
+                      return `
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+                          <span style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;color:var(--verdigris);">${icon('check', 13)} 奖赏已收讫</span>
+                          ${titleBtn}
+                        </div>
+                      `;
+                    }
+                    return `<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--text-muted);">${icon('lock', 12)} 尚未达成</span>`;
+                  })()
                 }
               </div>
             </div>
@@ -867,6 +900,7 @@ function renderCareerTab(ctrl: GameController, careerSubTab: CareerSubTab): stri
   const rankCfg = getCurrentRankConfig(s.anglerRank);
   const nextRankCfg = getNextRankConfig(s.anglerRank);
   const availablePoints = ctrl.getAvailableMasteryPoints();
+  const equippedTitle = ctrl.getEquippedTitleLabel();
 
   const claimedSet = new Set(s.claimedAchievements);
   const unlockedAchCount = s.unlockedAchievements.length;
@@ -898,6 +932,11 @@ function renderCareerTab(ctrl: GameController, careerSubTab: CareerSubTab): stri
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="wax-seal brass">${icon('rank', 12)} 执照 Lv.${rankCfg.rank}</span>
             <span class="rank-title-display">${escapeHtml(rankCfg.title)}</span>
+            ${
+              equippedTitle
+                ? `<span class="title-tag">${icon('medal', 11)} ${escapeHtml(equippedTitle)}</span>`
+                : ''
+            }
           </div>
           <div style="font-size:12px;color:var(--text-dim);margin-top:4px;">
             ${escapeHtml(rankCfg.perkSummary)}
@@ -924,6 +963,10 @@ function renderCareerTab(ctrl: GameController, careerSubTab: CareerSubTab): stri
         <span class="stat-chip tone-emerald">${icon('shield', 12)} 无过载完胜 <strong class="num-hl">${s.stats.cleanFights.toLocaleString()}</strong></span>
         <span class="stat-chip tone-gold">${icon('bottle', 12)} 收集漂流瓶 <strong class="num-hl">${s.collectedBottles.length}/${DRIFT_BOTTLES.length}</strong></span>
         <span class="stat-chip tone-gold">${icon('crown', 12)} 锦标赛夺冠 <strong class="num-hl">${s.stats.tournamentsWon}</strong></span>
+        <span class="stat-chip">${icon('chef', 12)} 料理上菜 <strong class="num-hl">${s.stats.dishesCooked.toLocaleString()}</strong></span>
+        <span class="stat-chip tone-gold">${icon('boss', 12)} 击败霸主 <strong class="num-hl">${s.stats.bossesDefeated.toLocaleString()}</strong></span>
+        <span class="stat-chip tone-emerald">${icon('flame', 12)} 最高连获 <strong class="num-hl">${s.stats.bestStreak.toLocaleString()}</strong></span>
+        <span class="stat-chip tone-cyan">${icon('sonar', 12)} 声呐探测 <strong class="num-hl">${s.stats.sonarPings.toLocaleString()}</strong></span>
       </div>
     </div>
 
@@ -948,12 +991,17 @@ function renderCareerTab(ctrl: GameController, careerSubTab: CareerSubTab): stri
 export function renderHarborModal(
   ctrl: GameController,
   tab: HarborTab,
-  careerSubTab: CareerSubTab
+  careerSubTab: CareerSubTab,
+  galleySeaFilter: SeaId | 'all' = 'all'
 ): string {
   const s = ctrl.state;
   const unclaimedContracts = s.activeContracts.filter(
     (c) => !c.claimed && c.progress >= c.targetCount
   ).length;
+  const cookableRecipes = GALLEY_RECIPES.filter(
+    (r) => ctrl.getRecipeAvailability(r.id).canCook
+  ).length;
+  const defeatedBossCount = Object.keys(s.bossRecords).length;
   const hasRunningTournament = Boolean(s.activeTournament && !s.activeTournament.finished);
   const availablePoints = ctrl.getAvailableMasteryPoints();
   const claimedSet = new Set(s.claimedAchievements);
@@ -965,6 +1013,10 @@ export function renderHarborModal(
     bodyHtml = renderContractsTab(ctrl);
   } else if (tab === 'market') {
     bodyHtml = renderMarketTab(ctrl);
+  } else if (tab === 'galley') {
+    bodyHtml = renderGalleyTabContent(ctrl, galleySeaFilter);
+  } else if (tab === 'bosses') {
+    bodyHtml = renderBossTabContent(ctrl);
   } else if (tab === 'tournaments') {
     bodyHtml = renderTournamentsTab(ctrl);
   } else {
@@ -989,6 +1041,14 @@ export function renderHarborModal(
           </button>
           <button class="tab-btn${tab === 'market' ? ' active' : ''}" data-action="harbor-tab" data-tab="market">
             ${icon('market', 15)} 码头鱼市
+          </button>
+          <button class="tab-btn${tab === 'galley' ? ' active' : ''}" data-action="harbor-tab" data-tab="galley">
+            ${icon('chef', 14)} 海鲜灶台
+            ${cookableRecipes > 0 ? `<span class="badge-dot">${cookableRecipes}</span>` : ''}
+          </button>
+          <button class="tab-btn${tab === 'bosses' ? ' active' : ''}" data-action="harbor-tab" data-tab="bosses">
+            ${icon('boss', 14)} 七海霸主
+            <span class="num-val" style="font-size:11px;opacity:0.86;">${defeatedBossCount}/7</span>
           </button>
           <button class="tab-btn${tab === 'tournaments' ? ' active' : ''}" data-action="harbor-tab" data-tab="tournaments">
             ${icon('tournament', 15)} 船长杯赛
@@ -1088,23 +1148,23 @@ export function renderIntroModal(ctrl: GameController): string {
               <span class="npc-role">${escapeHtml(ahai.role)}</span>
             </div>
             <div class="npc-quote">
-              新船长，欢迎来到苍澜港。这根老竹竿先交给你在珊瑚湾试手——看准潮水与天色下钩，鱼口沉下去就果断刺鱼；攒够渔币回码头换好轮好线，再往暴风峡、沉船礁一路探向归墟星渊。
+              新船长，欢迎来到苍澜港。这根老竹竿先交给你在珊瑚湾试手——听声呐测鱼层、借弧线落点精准抛竿，黑漂刺鱼后顺势压竿搏斗；起获的鲜鱼既能入灶烹肴换餐食增益，也可养进水族馆观鱼生财，攒足战力一路征讨七海霸主，直探归墟星渊。
             </div>
           </div>
         </div>
 
         <div class="intro-features">
           <div class="intro-feature-item">
-            <strong>${icon('map', 14)} 七海四十八鱼与昼夜潮汐</strong>
-            跨越七片特色海域，四十八种海洋鱼类随黎明、正午、黄昏与星夜潮汐轮番开口。
+            <strong>${icon('boss', 14)} 七海四十八鱼与霸主挑战</strong>
+            跨越七片昼夜潮汐海域，收集四十八种海洋鱼类与编号星鱼；循潮汐线索唤出七海霸主，赢取常驻海魂遗物。
           </div>
           <div class="intro-feature-item">
-            <strong>${icon('counter', 14)} 战术搏鱼与压竿反制</strong>
-            浮漂、路亚、底钓各有所长；盯紧大鱼深潜与跃水洗鳃的破绽，压竿反制一举卸力。
+            <strong>${icon('sonar', 14)} 战术搏鱼、声呐与抛物弹道</strong>
+            主动声呐脉冲锁定鱼群回波，抛物弧线瞄准精准落点；浮漂、路亚、底钓配反制压竿与连携工坊调校。
           </div>
           <div class="intro-feature-item">
-            <strong>${icon('harbor', 14)} 港务委托与博物标本</strong>
-            接下码头老友的急单、盯紧鱼市溢价风向、角逐船长杯赛，收集漂流瓶与镇馆标本。
+            <strong>${icon('chef', 14)} 灶台料理与活体水族馆</strong>
+            海鲜灶台鲜烹二十一道港味大餐，堂食领赏兼得出海增益；珍稀活鱼可移入活体水族馆游弋陈列并持续创收。
           </div>
         </div>
 
