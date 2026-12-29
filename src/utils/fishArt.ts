@@ -1,4 +1,5 @@
 import { FISH_MAP, FISH_SPECIES } from '../data/gameData';
+import { SeaId } from '../types';
 
 const imageCache = new Map<string, HTMLImageElement>();
 const loadState = new Map<string, 'loading' | 'loaded' | 'error'>();
@@ -7,10 +8,30 @@ export function getFishAssetUrl(fishId: string): string {
   return `./assets/fish/${fishId}.png`;
 }
 
-export function preloadAllFishSprites(): void {
+export function preloadSeaFishSprites(seaId: SeaId): void {
   for (const species of FISH_SPECIES) {
-    getFishSpriteImage(species.id);
+    if (species.seaId === seaId) {
+      getFishSpriteImage(species.id);
+    }
   }
+}
+
+export function preloadAllFishSprites(prioritySea?: SeaId): void {
+  if (prioritySea) {
+    preloadSeaFishSprites(prioritySea);
+  }
+  const rest = FISH_SPECIES.filter((s) => !prioritySea || s.seaId !== prioritySea);
+  let idx = 0;
+  const loadBatch = () => {
+    const end = Math.min(rest.length, idx + 8);
+    for (; idx < end; idx++) {
+      getFishSpriteImage(rest[idx].id);
+    }
+    if (idx < rest.length) {
+      window.setTimeout(loadBatch, 220);
+    }
+  };
+  window.setTimeout(loadBatch, 300);
 }
 
 export function getFishSpriteImage(fishId: string): HTMLImageElement | null {
@@ -64,8 +85,8 @@ export function loadFishSpriteAsync(fishId: string): Promise<HTMLImageElement | 
 }
 
 /**
- * Draw fish sprite onto a 2D Canvas (used by FishingCanvas jump animation & 1200x720 poster).
- * Automatically falls back to crisp pixel-art fish silhouette if PNG is not yet loaded.
+ * Draw fish sprite onto a 2D Canvas (used by FishingCanvas breach animation & export certificates).
+ * Automatically falls back to clean fish silhouette if PNG is still loading.
  */
 export function drawFishSpriteOnCanvas(
   ctx: CanvasRenderingContext2D,
@@ -94,15 +115,15 @@ export function drawFishSpriteOnCanvas(
   if (flipX) ctx.scale(-1, 1);
   if (options?.alpha !== undefined) ctx.globalAlpha = options.alpha;
 
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = true;
 
   if (options?.glowColor) {
     ctx.shadowColor = options.glowColor;
-    ctx.shadowBlur = isShiny ? 28 : 16;
+    ctx.shadowBlur = isShiny ? 24 : 12;
   }
 
   if (isShiny) {
-    ctx.filter = 'hue-rotate(38deg) saturate(1.45) brightness(1.12) contrast(1.08)';
+    ctx.filter = 'hue-rotate(36deg) saturate(1.42) brightness(1.1) contrast(1.06)';
   }
 
   if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
@@ -111,7 +132,6 @@ export function drawFishSpriteOnCanvas(
     const dh = img.naturalHeight * ratio;
     ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
   } else if (species) {
-    // Fallback pixel fish body
     const w = maxWidth * 0.72;
     const h = maxHeight * 0.42;
     ctx.fillStyle = species.art.primary;
@@ -131,15 +151,14 @@ export function drawFishSpriteOnCanvas(
 
   ctx.filter = 'none';
 
-  // Shiny sparkles overlay
   if (isShiny) {
     const t = performance.now() * 0.004;
     for (let i = 0; i < 6; i++) {
       const ang = t + i * 1.05;
       const sx = Math.cos(ang * 1.1) * maxWidth * 0.34;
       const sy = Math.sin(ang * 1.4) * maxHeight * 0.28;
-      const s = 3 + (i % 3) * 2;
-      ctx.fillStyle = i % 2 === 0 ? '#fff6a8' : '#7ef9ff';
+      const s = 3 + (i % 3) * 1.8;
+      ctx.fillStyle = i % 2 === 0 ? '#fff2b2' : '#8ef0e8';
       ctx.fillRect(Math.round(sx - s), Math.round(sy - 1), s * 2, 2);
       ctx.fillRect(Math.round(sx - 1), Math.round(sy - s), 2, s * 2);
     }

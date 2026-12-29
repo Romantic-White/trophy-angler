@@ -1,34 +1,65 @@
 import {
+  ACHIEVEMENT_MAP,
+  ANGLER_RANKS,
   APP_VERSION,
   BAIT_MAP,
+  BOAT_UPGRADE_MAP,
   CHARM_MAP,
+  CHEST_MAP,
   CHUM_MAP,
+  CONTRACT_TEMPLATES,
+  CROWN_ORDER,
+  DRIFT_BOTTLE_MAP,
   FISH_GRADES,
   FISH_MAP,
+  FISHING_STYLE_META,
+  HARBOR_NPCS,
   LINE_MAP,
+  MARKET_TREND_TEMPLATES,
+  MASTERY_PERK_MAP,
   POTION_MAP,
+  RARITIES,
   REEL_MAP,
   ROD_MAP,
   SEA_MAP,
-  WEATHER_MAP
+  TIDE_PHASE_META,
+  TIME_OF_DAY_META,
+  TOURNAMENT_MAP,
+  WEATHER_MAP,
+  type MarketTrendTemplate
 } from '../data/gameData';
 import {
+  ActiveContract,
+  ActiveTournamentState,
   BaitId,
+  BoatUpgradeId,
+  CareerStats,
   CatchRecord,
   CharmTierId,
   ChestTier,
   ChumId,
   CodexEntry,
+  ContractGoalKind,
+  ContractTemplate,
+  CrownGrade,
   FishGrade,
+  FishingStyle,
+  GameSettings,
   LineTierId,
   LivewellStack,
   LivewellState,
+  MarketTrend,
+  MasteryPerkId,
+  NpcId,
   PotionId,
+  RarityId,
   ReelTierId,
   RodTierId,
   SaveState,
   SeaId,
   StarFishCatch,
+  TidePhase,
+  TimeOfDay,
   WeatherEventId
 } from '../types';
 
@@ -36,6 +67,52 @@ const STORAGE_KEY = 'trophy_angler_save_v1';
 export const CODE_PREFIX = 'ANGLER1:';
 export const CODE_V2_PREFIX = 'ANGLER2:';
 const V2_CHECKSUM_SALT = 'trophy-angler:v2:';
+
+const TROPHY_WALL_MAX = 12;
+const TOP_RECORDS_MAX = 50;
+const STAR_VAULT_MAX = 60;
+const MAX_ACTIVE_CONTRACTS = 12;
+const MAX_MARKET_TRENDS = 10;
+const MAX_ANGLER_RANK = ANGLER_RANKS[ANGLER_RANKS.length - 1]?.rank ?? 15;
+
+const DEFAULT_SETTINGS: Readonly<GameSettings> = {
+  ambienceVolume: 0.6,
+  sfxVolume: 0.8,
+  reduceShake: false,
+  reduceFlash: false,
+  showSonar: true
+};
+
+const VALID_CROWNS = new Set<CrownGrade>(CROWN_ORDER);
+
+const VALID_CONTRACT_GOALS = new Set<ContractGoalKind>([
+  'catch_any',
+  'catch_sea',
+  'catch_species',
+  'catch_style',
+  'catch_weight',
+  'catch_grade',
+  'catch_night',
+  'catch_predator',
+  'catch_deep',
+  'perfect_counter'
+]);
+
+const VALID_MARKET_TRAITS = new Set<NonNullable<MarketTrend['trait']>>([
+  'predator',
+  'deep',
+  'night',
+  'giant',
+  'shiny'
+]);
+
+const CONTRACT_TEMPLATE_MAP: Record<string, ContractTemplate> = Object.fromEntries(
+  CONTRACT_TEMPLATES.map((t) => [t.id, t])
+);
+
+const MARKET_TREND_TEMPLATE_MAP: Record<string, MarketTrendTemplate> = Object.fromEntries(
+  MARKET_TREND_TEMPLATES.map((t) => [t.id, t])
+);
 
 export function createEmptyLivewell(): LivewellState {
   return {
@@ -71,23 +148,36 @@ export function createInitialSave(): SaveState {
     autoFishing: false,
     autoPauseOnEpic: true,
     soundEnabled: true,
+    timeOfDay: 'day',
+    tidePhase: 'rising',
+    seenIntro: false,
     activeChum: null,
     activePotions: {
       luck_potion: 0,
-      speed_potion: 0
+      speed_potion: 0,
+      giant_brew: 0,
+      calm_tonic: 0,
+      market_pass: 0
     },
     activeWeather: null,
     inventory: {
       chums: {
         bran: 2,
+        shrimp_paste: 1,
         goldfoil: 1,
-        fluorescent: 0
+        fluorescent: 0,
+        blood_chum: 0,
+        star_kelp: 0
       },
       baits: {
         krill: 999,
+        sandworm: 6,
         spoon: 6,
+        live_minnow: 2,
         glowworm: 3,
-        golden_bait: 1
+        squid_strip: 0,
+        golden_bait: 1,
+        celestial_lure: 0
       },
       chests: {
         silver: 1,
@@ -96,7 +186,10 @@ export function createInitialSave(): SaveState {
       },
       potions: {
         luck_potion: 1,
-        speed_potion: 1
+        speed_potion: 1,
+        giant_brew: 0,
+        calm_tonic: 0,
+        market_pass: 0
       }
     },
     gear: {
@@ -106,32 +199,84 @@ export function createInitialSave(): SaveState {
       equippedCharm: 'reed_float',
       rods: {
         bamboo: 1,
+        reed_iso: 0,
         carbon: 0,
         gilded: 0,
+        wreck_troll: 0,
         magma: 0,
-        astral: 0
+        astral: 0,
+        celestial_rod: 0
       },
       reels: {
         wood_reel: 1,
+        fine_reel: 0,
         alloy_reel: 0,
+        wreck_winch: 0,
         turbo_reel: 0,
         titan_reel: 0,
-        quantum_reel: 0
+        quantum_reel: 0,
+        celestial_reel: 0
       },
       lines: {
         nylon: 1,
+        moss_pe: 0,
         braid: 0,
         fluoro: 0,
+        steel_trace: 0,
         kevlar: 0,
-        starthread: 0
+        starthread: 0,
+        celestial_line: 0
       },
       charms: {
         reed_float: 1,
+        feather_float: 0,
         lume_float: 0,
+        brass_compass: 0,
         lucky_bell: 0,
-        star_pendant: 0
+        black_pearl: 0,
+        star_pendant: 0,
+        abyss_heart: 0
       }
     },
+    boatUpgrades: {
+      livewell_tank: 0,
+      sonar_finder: 0,
+      deck_lamp: 0,
+      galley_ice: 0
+    },
+    anglerXp: 0,
+    anglerRank: 1,
+    masteryPerks: {
+      cast_precision: 0,
+      counter_mastery: 0,
+      drag_control: 0,
+      sonar_eye: 0,
+      treasure_hunter: 0,
+      star_whisperer: 0,
+      harbor_broker: 0,
+      chum_craft: 0,
+      long_voyage: 0
+    },
+    activeContracts: [],
+    marketTrends: [],
+    unlockedAchievements: [],
+    claimedAchievements: [],
+    collectedBottles: [],
+    tournamentWins: {},
+    activeTournament: null,
+    stats: {
+      perfectCasts: 0,
+      perfectHooks: 0,
+      perfectCounters: 0,
+      cleanFights: 0,
+      nightCatches: 0,
+      bottlesFound: 0,
+      contractsCompleted: 0,
+      tournamentsWon: 0,
+      heaviestCatchKg: 0,
+      frenzyCatches: 0
+    },
+    settings: { ...DEFAULT_SETTINGS },
     livewell: createEmptyLivewell(),
     starVault: [],
     codex: {},
@@ -270,6 +415,59 @@ async function decompressDeflateRaw(data: Uint8Array): Promise<Uint8Array> {
   return out;
 }
 
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+function normalizeNonNegInt(v: unknown, fallback = 0): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : fallback;
+}
+
+function normalizeNonNegFloat(v: unknown, fallback = 0): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : fallback;
+}
+
+function createZeroMap<K extends string>(validMap: Record<K, unknown>): Record<K, number> {
+  const out = {} as Record<K, number>;
+  for (const k of Object.keys(validMap) as K[]) {
+    out[k] = 0;
+  }
+  return out;
+}
+
+function mergeIntMap<K extends string>(
+  baseMap: Record<K, number>,
+  rawMap: unknown,
+  getMax?: (key: K) => number
+): Record<K, number> {
+  const out = { ...baseMap };
+  if (!isPlainObject(rawMap)) return out;
+  for (const k of Object.keys(out) as K[]) {
+    const v = rawMap[k];
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+      const floored = Math.floor(v);
+      out[k] = getMax ? Math.min(getMax(k), floored) : floored;
+    }
+  }
+  return out;
+}
+
+function filterValidUniqueIds<K extends string>(
+  raw: unknown,
+  validMap: Record<K, unknown>
+): K[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<K>();
+  const out: K[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && item in validMap && !seen.has(item as K)) {
+      seen.add(item as K);
+      out.push(item as K);
+    }
+  }
+  return out;
+}
+
 function omitZeroMap<T extends Record<string, number>>(
   map: T,
   skipKey?: string,
@@ -278,11 +476,226 @@ function omitZeroMap<T extends Record<string, number>>(
   const out: Record<string, number> = {};
   for (const [k, v] of Object.entries(map)) {
     if (skipKey !== undefined && k === skipKey && v === skipValue) continue;
-    if (typeof v === 'number' && v > 0) {
+    if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
       out[k] = v;
     }
   }
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function normalizeStarFish(raw: unknown): StarFishCatch | null {
+  if (!isPlainObject(raw)) return null;
+  if (typeof raw.serial !== 'string' || !raw.serial) return null;
+  if (typeof raw.baseFishId !== 'string' || !(raw.baseFishId in FISH_MAP)) return null;
+  const species = FISH_MAP[raw.baseFishId];
+  const seaId: SeaId =
+    typeof raw.seaId === 'string' && raw.seaId in SEA_MAP
+      ? (raw.seaId as SeaId)
+      : species.seaId;
+  return {
+    serial: raw.serial,
+    name: typeof raw.name === 'string' && raw.name ? raw.name : species.name,
+    baseFishId: raw.baseFishId,
+    score:
+      typeof raw.score === 'number' && Number.isFinite(raw.score)
+        ? Math.max(0, Math.min(12, Math.floor(raw.score)))
+        : 0,
+    weightKg:
+      typeof raw.weightKg === 'number' && Number.isFinite(raw.weightKg) && raw.weightKg > 0
+        ? raw.weightKg
+        : species.minWeightKg,
+    lengthCm:
+      typeof raw.lengthCm === 'number' && Number.isFinite(raw.lengthCm) && raw.lengthCm > 0
+        ? raw.lengthCm
+        : species.minLengthCm,
+    valueCoins: normalizeNonNegInt(raw.valueCoins, 0),
+    seaId,
+    caughtAt: typeof raw.caughtAt === 'number' && Number.isFinite(raw.caughtAt) ? raw.caughtAt : 0
+  };
+}
+
+function normalizeCatchRecord(raw: unknown): CatchRecord | null {
+  if (!isPlainObject(raw)) return null;
+  if (typeof raw.fishId !== 'string' || !(raw.fishId in FISH_MAP)) return null;
+  const species = FISH_MAP[raw.fishId];
+
+  const seaId: SeaId =
+    typeof raw.seaId === 'string' && raw.seaId in SEA_MAP
+      ? (raw.seaId as SeaId)
+      : species.seaId;
+  const rarity: RarityId =
+    typeof raw.rarity === 'string' && raw.rarity in RARITIES
+      ? (raw.rarity as RarityId)
+      : species.baseRarity;
+  const grade: FishGrade =
+    typeof raw.grade === 'string' && raw.grade in FISH_GRADES
+      ? (raw.grade as FishGrade)
+      : 'R';
+  const crown: CrownGrade =
+    typeof raw.crown === 'string' && VALID_CROWNS.has(raw.crown as CrownGrade)
+      ? (raw.crown as CrownGrade)
+      : 'C';
+  const style: FishingStyle =
+    typeof raw.style === 'string' && raw.style in FISHING_STYLE_META
+      ? (raw.style as FishingStyle)
+      : 'float';
+  const caughtAt =
+    typeof raw.caughtAt === 'number' && Number.isFinite(raw.caughtAt) ? raw.caughtAt : 0;
+
+  const out: CatchRecord = {
+    uid: typeof raw.uid === 'string' && raw.uid ? raw.uid : `${raw.fishId}_${caughtAt}`,
+    fishId: raw.fishId,
+    seaId,
+    rarity,
+    grade,
+    weightKg:
+      typeof raw.weightKg === 'number' && Number.isFinite(raw.weightKg) && raw.weightKg > 0
+        ? raw.weightKg
+        : species.minWeightKg,
+    lengthCm:
+      typeof raw.lengthCm === 'number' && Number.isFinite(raw.lengthCm) && raw.lengthCm > 0
+        ? raw.lengthCm
+        : species.minLengthCm,
+    crown,
+    isShiny: Boolean(raw.isShiny),
+    valueCoins: normalizeNonNegInt(raw.valueCoins, 0),
+    dropRatePct: normalizeNonNegFloat(raw.dropRatePct, 0),
+    style,
+    caughtAt
+  };
+
+  if (typeof raw.timeOfDay === 'string' && raw.timeOfDay in TIME_OF_DAY_META) {
+    out.timeOfDay = raw.timeOfDay as TimeOfDay;
+  }
+  if (raw.isNewRecord) out.isNewRecord = true;
+  if (raw.isNewSpecies) out.isNewSpecies = true;
+  if (raw.sold) out.sold = true;
+  if (raw.inLivewell) out.inLivewell = true;
+  if (raw.starFish) {
+    const sf = normalizeStarFish(raw.starFish);
+    if (sf) out.starFish = sf;
+  }
+  return out;
+}
+
+function normalizeContract(raw: unknown): ActiveContract | null {
+  if (!isPlainObject(raw)) return null;
+  if (typeof raw.id !== 'string' || !raw.id) return null;
+  if (typeof raw.templateId !== 'string' || !raw.templateId) return null;
+  if (typeof raw.npcId !== 'string' || !(raw.npcId in HARBOR_NPCS)) return null;
+  if (typeof raw.title !== 'string' || typeof raw.description !== 'string') return null;
+  if (typeof raw.goalKind !== 'string' || !VALID_CONTRACT_GOALS.has(raw.goalKind as ContractGoalKind)) {
+    return null;
+  }
+
+  const goalKind = raw.goalKind as ContractGoalKind;
+  let targetParam: string | undefined;
+  if (typeof raw.targetParam === 'string' && raw.targetParam.length > 0) {
+    targetParam = raw.targetParam;
+  }
+  if (goalKind === 'catch_sea' && (!targetParam || !(targetParam in SEA_MAP))) return null;
+  if (goalKind === 'catch_species' && (!targetParam || !(targetParam in FISH_MAP))) return null;
+  if (goalKind === 'catch_style' && (!targetParam || !(targetParam in FISHING_STYLE_META))) return null;
+  if (goalKind === 'catch_grade' && (!targetParam || !(targetParam in FISH_GRADES))) return null;
+
+  const targetCount = Math.max(1, normalizeNonNegInt(raw.targetCount, 1));
+  const out: ActiveContract = {
+    id: raw.id,
+    templateId: raw.templateId,
+    npcId: raw.npcId as NpcId,
+    title: raw.title,
+    description: raw.description,
+    goalKind,
+    targetCount,
+    progress: normalizeNonNegFloat(raw.progress, 0),
+    rewardCoins: normalizeNonNegInt(raw.rewardCoins, 0),
+    rewardXp: normalizeNonNegInt(raw.rewardXp, 0),
+    claimed: Boolean(raw.claimed)
+  };
+  if (targetParam !== undefined) out.targetParam = targetParam;
+  if (typeof raw.rewardChest === 'string' && raw.rewardChest in CHEST_MAP) {
+    out.rewardChest = raw.rewardChest as ChestTier;
+  }
+  if (isPlainObject(raw.rewardBait)) {
+    const rbId = raw.rewardBait.id;
+    const rbAmt = raw.rewardBait.amount;
+    if (
+      typeof rbId === 'string' &&
+      rbId in BAIT_MAP &&
+      typeof rbAmt === 'number' &&
+      Number.isFinite(rbAmt) &&
+      rbAmt > 0
+    ) {
+      out.rewardBait = { id: rbId as BaitId, amount: Math.max(1, Math.floor(rbAmt)) };
+    }
+  }
+  return out;
+}
+
+function normalizeMarketTrend(raw: unknown): MarketTrend | null {
+  if (!isPlainObject(raw)) return null;
+  if (typeof raw.id !== 'string' || !raw.id) return null;
+  if (typeof raw.headline !== 'string' || typeof raw.npcQuote !== 'string') return null;
+  if (typeof raw.priceMult !== 'number' || !Number.isFinite(raw.priceMult) || raw.priceMult <= 0) {
+    return null;
+  }
+  if (typeof raw.expiresAt !== 'number' || !Number.isFinite(raw.expiresAt)) {
+    return null;
+  }
+
+  const out: MarketTrend = {
+    id: raw.id,
+    headline: raw.headline,
+    npcQuote: raw.npcQuote,
+    priceMult: raw.priceMult,
+    expiresAt: raw.expiresAt
+  };
+  if (raw.seaId !== undefined) {
+    if (typeof raw.seaId !== 'string' || !(raw.seaId in SEA_MAP)) return null;
+    out.seaId = raw.seaId as SeaId;
+  }
+  if (raw.trait !== undefined) {
+    if (
+      typeof raw.trait !== 'string' ||
+      !VALID_MARKET_TRAITS.has(raw.trait as NonNullable<MarketTrend['trait']>)
+    ) {
+      return null;
+    }
+    out.trait = raw.trait as NonNullable<MarketTrend['trait']>;
+  }
+  if (raw.speciesId !== undefined) {
+    if (typeof raw.speciesId !== 'string' || !(raw.speciesId in FISH_MAP)) return null;
+    out.speciesId = raw.speciesId;
+  }
+  return out;
+}
+
+function normalizeActiveTournament(raw: unknown): ActiveTournamentState | null {
+  if (!isPlainObject(raw)) return null;
+  if (typeof raw.configId !== 'string' || !(raw.configId in TOURNAMENT_MAP)) return null;
+  const rivalScores: ActiveTournamentState['rivalScores'] = Array.isArray(raw.rivalScores)
+    ? raw.rivalScores
+        .filter(isPlainObject)
+        .map((r) => ({
+          name: typeof r.name === 'string' ? r.name : '',
+          title: typeof r.title === 'string' ? r.title : '',
+          score: normalizeNonNegFloat(r.score, 0)
+        }))
+        .filter((r) => r.name.length > 0)
+    : [];
+
+  const out: ActiveTournamentState = {
+    configId: raw.configId,
+    castsLeft: normalizeNonNegInt(raw.castsLeft, 0),
+    playerScore: normalizeNonNegFloat(raw.playerScore, 0),
+    bestFishName: typeof raw.bestFishName === 'string' ? raw.bestFishName : '',
+    rivalScores,
+    finished: Boolean(raw.finished)
+  };
+  if (typeof raw.placement === 'number' && Number.isFinite(raw.placement) && raw.placement >= 1) {
+    out.placement = Math.floor(raw.placement);
+  }
+  return out;
 }
 
 interface SlimCatchRecord {
@@ -298,6 +711,7 @@ interface SlimCatchRecord {
   dr: number;
   st: CatchRecord['style'];
   t: number;
+  tod?: TimeOfDay;
   sh?: 1;
   nr?: 1;
   ns?: 1;
@@ -321,6 +735,7 @@ function slimCatchRecord(r: CatchRecord): SlimCatchRecord {
     st: r.style,
     t: r.caughtAt
   };
+  if (r.timeOfDay) out.tod = r.timeOfDay;
   if (r.isShiny) out.sh = 1;
   if (r.isNewRecord) out.nr = 1;
   if (r.isNewSpecies) out.ns = 1;
@@ -331,7 +746,7 @@ function slimCatchRecord(r: CatchRecord): SlimCatchRecord {
 }
 
 function expandCatchRecord(raw: unknown): CatchRecord | null {
-  if (!raw || typeof raw !== 'object') return null;
+  if (!isPlainObject(raw)) return null;
   const r = raw as Partial<SlimCatchRecord>;
   if (typeof r.u !== 'string' || typeof r.f !== 'string') return null;
   const rec: CatchRecord = {
@@ -349,12 +764,204 @@ function expandCatchRecord(raw: unknown): CatchRecord | null {
     style: (r.st ?? 'float') as CatchRecord['style'],
     caughtAt: Number(r.t ?? 0)
   };
+  if (r.tod && r.tod in TIME_OF_DAY_META) rec.timeOfDay = r.tod;
   if (r.nr === 1) rec.isNewRecord = true;
   if (r.ns === 1) rec.isNewSpecies = true;
   if (r.sd === 1) rec.sold = true;
   if (r.lw === 1) rec.inLivewell = true;
   if (r.sf) rec.starFish = r.sf;
   return rec;
+}
+
+interface SlimContract {
+  i: string;
+  tid: string;
+  p?: number;
+  cl?: 1;
+  n?: NpcId;
+  tt?: string;
+  ds?: string;
+  gk?: ContractGoalKind;
+  tp?: string;
+  tc?: number;
+  rc?: number;
+  rx?: number;
+  rch?: ChestTier;
+  rb?: [BaitId, number];
+}
+
+function matchesContractTemplate(c: ActiveContract, tpl: ContractTemplate): boolean {
+  if (
+    c.npcId !== tpl.npcId ||
+    c.title !== tpl.title ||
+    c.description !== tpl.description ||
+    c.goalKind !== tpl.goalKind ||
+    c.targetParam !== tpl.targetParam ||
+    c.targetCount !== tpl.targetCount ||
+    c.rewardCoins !== tpl.rewardCoins ||
+    c.rewardXp !== tpl.rewardXp ||
+    c.rewardChest !== tpl.rewardChest
+  ) {
+    return false;
+  }
+  const cb = c.rewardBait;
+  const tb = tpl.rewardBait;
+  if (!cb && !tb) return true;
+  if (!cb || !tb) return false;
+  return cb.id === tb.id && cb.amount === tb.amount;
+}
+
+function slimContract(c: ActiveContract): SlimContract {
+  const tpl = CONTRACT_TEMPLATE_MAP[c.templateId];
+  if (tpl && matchesContractTemplate(c, tpl)) {
+    const sc: SlimContract = { i: c.id, tid: c.templateId };
+    if (c.progress > 0) sc.p = c.progress;
+    if (c.claimed) sc.cl = 1;
+    return sc;
+  }
+  const sc: SlimContract = {
+    i: c.id,
+    tid: c.templateId,
+    n: c.npcId,
+    tt: c.title,
+    ds: c.description,
+    gk: c.goalKind,
+    tc: c.targetCount,
+    rc: c.rewardCoins,
+    rx: c.rewardXp
+  };
+  if (c.targetParam !== undefined) sc.tp = c.targetParam;
+  if (c.progress > 0) sc.p = c.progress;
+  if (c.rewardChest !== undefined) sc.rch = c.rewardChest;
+  if (c.rewardBait) sc.rb = [c.rewardBait.id, c.rewardBait.amount];
+  if (c.claimed) sc.cl = 1;
+  return sc;
+}
+
+function expandContract(raw: unknown): ActiveContract | null {
+  if (!isPlainObject(raw)) return null;
+  const sc = raw as Partial<SlimContract>;
+  if (typeof sc.i !== 'string' || typeof sc.tid !== 'string') return null;
+  if (sc.n === undefined) {
+    const tpl = CONTRACT_TEMPLATE_MAP[sc.tid];
+    if (!tpl) return null;
+    const out: ActiveContract = {
+      id: sc.i,
+      templateId: tpl.id,
+      npcId: tpl.npcId,
+      title: tpl.title,
+      description: tpl.description,
+      goalKind: tpl.goalKind,
+      targetCount: tpl.targetCount,
+      progress: sc.p ?? 0,
+      rewardCoins: tpl.rewardCoins,
+      rewardXp: tpl.rewardXp,
+      claimed: sc.cl === 1
+    };
+    if (tpl.targetParam !== undefined) out.targetParam = tpl.targetParam;
+    if (tpl.rewardChest !== undefined) out.rewardChest = tpl.rewardChest;
+    if (tpl.rewardBait) out.rewardBait = { ...tpl.rewardBait };
+    return out;
+  }
+  const out: ActiveContract = {
+    id: sc.i,
+    templateId: sc.tid,
+    npcId: sc.n,
+    title: sc.tt ?? '',
+    description: sc.ds ?? '',
+    goalKind: sc.gk ?? 'catch_any',
+    targetCount: sc.tc ?? 1,
+    progress: sc.p ?? 0,
+    rewardCoins: sc.rc ?? 0,
+    rewardXp: sc.rx ?? 0,
+    claimed: sc.cl === 1
+  };
+  if (sc.tp !== undefined) out.targetParam = sc.tp;
+  if (sc.rch !== undefined) out.rewardChest = sc.rch;
+  if (Array.isArray(sc.rb) && sc.rb.length >= 2) {
+    out.rewardBait = { id: sc.rb[0], amount: sc.rb[1] };
+  }
+  return out;
+}
+
+interface SlimMarketTrend {
+  i: string;
+  e: number;
+  h?: string;
+  q?: string;
+  s?: SeaId;
+  tr?: MarketTrend['trait'];
+  sp?: string;
+  pm?: number;
+}
+
+function matchesMarketTrendTemplate(m: MarketTrend, tpl: MarketTrendTemplate): boolean {
+  return (
+    m.headline === tpl.headline &&
+    m.npcQuote === tpl.npcQuote &&
+    m.seaId === tpl.seaId &&
+    m.trait === tpl.trait &&
+    m.speciesId === tpl.speciesId &&
+    m.priceMult === tpl.priceMult
+  );
+}
+
+function slimMarketTrend(m: MarketTrend): SlimMarketTrend {
+  const tpl = MARKET_TREND_TEMPLATE_MAP[m.id];
+  if (tpl && matchesMarketTrendTemplate(m, tpl)) {
+    return { i: m.id, e: m.expiresAt };
+  }
+  const sm: SlimMarketTrend = {
+    i: m.id,
+    e: m.expiresAt,
+    h: m.headline,
+    q: m.npcQuote,
+    pm: m.priceMult
+  };
+  if (m.seaId !== undefined) sm.s = m.seaId;
+  if (m.trait !== undefined) sm.tr = m.trait;
+  if (m.speciesId !== undefined) sm.sp = m.speciesId;
+  return sm;
+}
+
+function expandMarketTrend(raw: unknown): MarketTrend | null {
+  if (!isPlainObject(raw)) return null;
+  const sm = raw as Partial<SlimMarketTrend>;
+  if (typeof sm.i !== 'string' || typeof sm.e !== 'number') return null;
+  if (sm.h === undefined) {
+    const tpl = MARKET_TREND_TEMPLATE_MAP[sm.i];
+    if (!tpl) return null;
+    return { ...tpl, expiresAt: sm.e };
+  }
+  const out: MarketTrend = {
+    id: sm.i,
+    headline: sm.h,
+    npcQuote: sm.q ?? '',
+    priceMult: sm.pm ?? 1,
+    expiresAt: sm.e
+  };
+  if (sm.s !== undefined) out.seaId = sm.s;
+  if (sm.tr !== undefined) out.trait = sm.tr;
+  if (sm.sp !== undefined) out.speciesId = sm.sp;
+  return out;
+}
+
+interface SlimActiveTournament {
+  id: string;
+  cl: number;
+  ps: number;
+  bf?: string;
+  rs: [string, string, number][];
+  fn?: 1;
+  pl?: number;
+}
+
+interface SlimSettings {
+  av?: number;
+  sv?: number;
+  rs?: 1;
+  rf?: 1;
+  ss?: 0;
 }
 
 interface SlimLivewellStack {
@@ -400,6 +1007,9 @@ interface SlimAnglerV2 {
   af?: 1;
   ape?: 0;
   snd?: 0;
+  tod?: TimeOfDay;
+  tp?: TidePhase;
+  si?: 1;
   ac?: SaveState['activeChum'];
   ap?: Record<string, number>;
   aw?: SaveState['activeWeather'];
@@ -419,6 +1029,19 @@ interface SlimAnglerV2 {
     l?: Record<string, number>;
     c?: Record<string, number>;
   };
+  bu?: Record<string, number>;
+  xp?: number;
+  rk?: number;
+  mp?: Record<string, number>;
+  ct?: SlimContract[];
+  mt?: SlimMarketTrend[];
+  ua?: string[];
+  ca?: string[];
+  cb?: string[];
+  twi?: Record<string, number>;
+  at?: SlimActiveTournament;
+  sts?: Record<string, number>;
+  cfg?: SlimSettings;
   lw?: SlimLivewell;
   sv?: StarFishCatch[];
   cx?: Record<string, SlimCodexEntry>;
@@ -454,6 +1077,9 @@ function slimSaveForV2(state: SaveState, nowMs: number): SlimAnglerV2 {
   if (state.autoFishing) slim.af = 1;
   if (!state.autoPauseOnEpic) slim.ape = 0;
   if (!state.soundEnabled) slim.snd = 0;
+  if (state.timeOfDay !== 'day') slim.tod = state.timeOfDay;
+  if (state.tidePhase !== 'rising') slim.tp = state.tidePhase;
+  if (state.seenIntro) slim.si = 1;
   if (state.activeChum) slim.ac = state.activeChum;
 
   const ap = omitZeroMap(state.activePotions);
@@ -485,6 +1111,67 @@ function slimSaveForV2(state: SaveState, nowMs: number): SlimAnglerV2 {
   if (lMap && !(Object.keys(lMap).length === 1 && lMap.nylon === 1)) g.l = lMap;
   if (cMap && !(Object.keys(cMap).length === 1 && cMap.reed_float === 1)) g.c = cMap;
   if (Object.keys(g).length > 0) slim.g = g;
+
+  const bu = omitZeroMap(state.boatUpgrades);
+  if (bu) slim.bu = bu;
+  if (state.anglerXp > 0) slim.xp = state.anglerXp;
+  if (state.anglerRank > 1) slim.rk = state.anglerRank;
+
+  const mp = omitZeroMap(state.masteryPerks);
+  if (mp) slim.mp = mp;
+
+  if (state.activeContracts.length > 0) {
+    slim.ct = state.activeContracts.map(slimContract);
+  }
+  if (state.marketTrends.length > 0) {
+    slim.mt = state.marketTrends.map(slimMarketTrend);
+  }
+  if (state.unlockedAchievements.length > 0) slim.ua = state.unlockedAchievements;
+  if (state.claimedAchievements.length > 0) slim.ca = state.claimedAchievements;
+  if (state.collectedBottles.length > 0) slim.cb = state.collectedBottles;
+
+  const twi = omitZeroMap(state.tournamentWins);
+  if (twi) slim.twi = twi;
+
+  if (state.activeTournament) {
+    const at = state.activeTournament;
+    const slimAt: SlimActiveTournament = {
+      id: at.configId,
+      cl: at.castsLeft,
+      ps: at.playerScore,
+      rs: at.rivalScores.map((r) => [r.name, r.title, r.score])
+    };
+    if (at.bestFishName) slimAt.bf = at.bestFishName;
+    if (at.finished) slimAt.fn = 1;
+    if (typeof at.placement === 'number') slimAt.pl = at.placement;
+    slim.at = slimAt;
+  }
+
+  const sts = omitZeroMap({
+    pc: state.stats.perfectCasts,
+    ph: state.stats.perfectHooks,
+    pk: state.stats.perfectCounters,
+    cf: state.stats.cleanFights,
+    nc: state.stats.nightCatches,
+    bf: state.stats.bottlesFound,
+    cc: state.stats.contractsCompleted,
+    tw: state.stats.tournamentsWon,
+    hc: state.stats.heaviestCatchKg,
+    fc: state.stats.frenzyCatches
+  });
+  if (sts) slim.sts = sts;
+
+  const cfg: SlimSettings = {};
+  if (state.settings.ambienceVolume !== DEFAULT_SETTINGS.ambienceVolume) {
+    cfg.av = state.settings.ambienceVolume;
+  }
+  if (state.settings.sfxVolume !== DEFAULT_SETTINGS.sfxVolume) {
+    cfg.sv = state.settings.sfxVolume;
+  }
+  if (state.settings.reduceShake) cfg.rs = 1;
+  if (state.settings.reduceFlash) cfg.rf = 1;
+  if (!state.settings.showSonar) cfg.ss = 0;
+  if (Object.keys(cfg).length > 0) slim.cfg = cfg;
 
   const lw = state.livewell;
   const cd = omitZeroMap(lw.chestDrops);
@@ -543,35 +1230,16 @@ function slimSaveForV2(state: SaveState, nowMs: number): SlimAnglerV2 {
 }
 
 function expandV2Save(raw: unknown): SaveState | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (!isPlainObject(raw)) return null;
   const s = raw as Partial<SlimAnglerV2>;
   if (s.v !== 2 || typeof s.c !== 'number') return null;
 
-  // Start inventory from all-zeros (except infinite krill) so zero-count items stay 0 cleanly!
-  const chums: Record<ChumId, number> = { bran: 0, goldfoil: 0, fluorescent: 0 };
-  if (s.inv?.ch) {
-    for (const k of Object.keys(chums) as ChumId[]) {
-      if (typeof s.inv.ch[k] === 'number') chums[k] = s.inv.ch[k];
-    }
-  }
-  const baits: Record<BaitId, number> = { krill: 999, spoon: 0, glowworm: 0, golden_bait: 0 };
-  if (s.inv?.bt) {
-    for (const k of Object.keys(baits) as BaitId[]) {
-      if (typeof s.inv.bt[k] === 'number') baits[k] = s.inv.bt[k];
-    }
-  }
-  const chests: Record<ChestTier, number> = { silver: 0, gold: 0, legendary: 0 };
-  if (s.inv?.cs) {
-    for (const k of Object.keys(chests) as ChestTier[]) {
-      if (typeof s.inv.cs[k] === 'number') chests[k] = s.inv.cs[k];
-    }
-  }
-  const potions: Record<PotionId, number> = { luck_potion: 0, speed_potion: 0 };
-  if (s.inv?.pt) {
-    for (const k of Object.keys(potions) as PotionId[]) {
-      if (typeof s.inv.pt[k] === 'number') potions[k] = s.inv.pt[k];
-    }
-  }
+  // Start inventory from all-zeros (except infinite krill) so zero-count items stay 0 cleanly.
+  const chums = mergeIntMap(createZeroMap<ChumId>(CHUM_MAP), s.inv?.ch);
+  const baits = mergeIntMap(createZeroMap<BaitId>(BAIT_MAP), s.inv?.bt);
+  baits.krill = 999;
+  const chests = mergeIntMap(createZeroMap<ChestTier>(CHEST_MAP), s.inv?.cs);
+  const potions = mergeIntMap(createZeroMap<PotionId>(POTION_MAP), s.inv?.pt);
 
   const stacks: Record<string, LivewellStack> = {};
   if (s.lw?.st) {
@@ -622,8 +1290,11 @@ function expandV2Save(raw: unknown): SaveState | null {
     autoFishing: s.af === 1,
     autoPauseOnEpic: s.ape !== 0,
     soundEnabled: s.snd !== 0,
+    timeOfDay: s.tod ?? 'day',
+    tidePhase: s.tp ?? 'rising',
+    seenIntro: s.si === 1,
     activeChum: s.ac ?? null,
-    activePotions: s.ap ?? { luck_potion: 0, speed_potion: 0 },
+    activePotions: s.ap ?? {},
     activeWeather: s.aw ?? null,
     inventory: { chums, baits, chests, potions },
     gear: {
@@ -635,6 +1306,50 @@ function expandV2Save(raw: unknown): SaveState | null {
       reels: s.g?.re ?? { wood_reel: 1 },
       lines: s.g?.l ?? { nylon: 1 },
       charms: s.g?.c ?? { reed_float: 1 }
+    },
+    boatUpgrades: s.bu ?? {},
+    anglerXp: s.xp ?? 0,
+    anglerRank: s.rk ?? 1,
+    masteryPerks: s.mp ?? {},
+    activeContracts: Array.isArray(s.ct) ? s.ct.map(expandContract).filter(Boolean) : [],
+    marketTrends: Array.isArray(s.mt) ? s.mt.map(expandMarketTrend).filter(Boolean) : [],
+    unlockedAchievements: s.ua ?? [],
+    claimedAchievements: s.ca ?? [],
+    collectedBottles: s.cb ?? [],
+    tournamentWins: s.twi ?? {},
+    activeTournament: s.at
+      ? {
+          configId: s.at.id,
+          castsLeft: s.at.cl,
+          playerScore: s.at.ps,
+          bestFishName: s.at.bf ?? '',
+          rivalScores: Array.isArray(s.at.rs)
+            ? s.at.rs
+                .filter((r) => Array.isArray(r) && r.length >= 3)
+                .map(([name, title, score]) => ({ name, title, score }))
+            : [],
+          finished: s.at.fn === 1,
+          ...(typeof s.at.pl === 'number' ? { placement: s.at.pl } : {})
+        }
+      : null,
+    stats: {
+      perfectCasts: s.sts?.pc ?? 0,
+      perfectHooks: s.sts?.ph ?? 0,
+      perfectCounters: s.sts?.pk ?? 0,
+      cleanFights: s.sts?.cf ?? 0,
+      nightCatches: s.sts?.nc ?? 0,
+      bottlesFound: s.sts?.bf ?? 0,
+      contractsCompleted: s.sts?.cc ?? 0,
+      tournamentsWon: s.sts?.tw ?? 0,
+      heaviestCatchKg: s.sts?.hc ?? 0,
+      frenzyCatches: s.sts?.fc ?? 0
+    },
+    settings: {
+      ambienceVolume: s.cfg?.av ?? DEFAULT_SETTINGS.ambienceVolume,
+      sfxVolume: s.cfg?.sv ?? DEFAULT_SETTINGS.sfxVolume,
+      reduceShake: s.cfg?.rs === 1,
+      reduceFlash: s.cfg?.rf === 1,
+      showSonar: s.cfg?.ss !== 0
     },
     livewell: s.lw
       ? {
@@ -664,154 +1379,92 @@ function expandV2Save(raw: unknown): SaveState | null {
 }
 
 export function normalizeSave(raw: unknown): SaveState | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const obj = raw as Record<string, unknown>;
-  if (typeof obj.coins !== 'number' || typeof obj.gear !== 'object' || !obj.gear) {
+  if (!isPlainObject(raw)) return null;
+  if (
+    typeof raw.coins !== 'number' ||
+    !Number.isFinite(raw.coins) ||
+    !isPlainObject(raw.gear)
+  ) {
     return null;
   }
 
   const base = createInitialSave();
-  const gearObj = obj.gear as Record<string, unknown>;
-  const invObj = (obj.inventory && typeof obj.inventory === 'object'
-    ? obj.inventory
-    : {}) as Record<string, unknown>;
+  const gearObj = raw.gear;
+  const invObj = isPlainObject(raw.inventory) ? raw.inventory : {};
 
-  const rods = { ...base.gear.rods };
-  if (gearObj.rods && typeof gearObj.rods === 'object') {
-    for (const k of Object.keys(rods) as RodTierId[]) {
-      const v = (gearObj.rods as Record<string, unknown>)[k];
-      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) rods[k] = Math.floor(v);
-    }
-  }
+  const rods = mergeIntMap(base.gear.rods, gearObj.rods);
   if (rods.bamboo < 1) rods.bamboo = 1;
 
-  const reels = { ...base.gear.reels };
-  if (gearObj.reels && typeof gearObj.reels === 'object') {
-    for (const k of Object.keys(reels) as ReelTierId[]) {
-      const v = (gearObj.reels as Record<string, unknown>)[k];
-      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) reels[k] = Math.floor(v);
-    }
-  }
+  const reels = mergeIntMap(base.gear.reels, gearObj.reels);
   if (reels.wood_reel < 1) reels.wood_reel = 1;
 
-  const lines = { ...base.gear.lines };
-  if (gearObj.lines && typeof gearObj.lines === 'object') {
-    for (const k of Object.keys(lines) as LineTierId[]) {
-      const v = (gearObj.lines as Record<string, unknown>)[k];
-      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) lines[k] = Math.floor(v);
-    }
-  }
+  const lines = mergeIntMap(base.gear.lines, gearObj.lines);
   if (lines.nylon < 1) lines.nylon = 1;
 
-  const charms = { ...base.gear.charms };
-  if (gearObj.charms && typeof gearObj.charms === 'object') {
-    for (const k of Object.keys(charms) as CharmTierId[]) {
-      const v = (gearObj.charms as Record<string, unknown>)[k];
-      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) charms[k] = Math.floor(v);
-    }
-  }
+  const charms = mergeIntMap(base.gear.charms, gearObj.charms);
   if (charms.reed_float < 1) charms.reed_float = 1;
 
-  const equippedRod =
+  const equippedRod: RodTierId =
     typeof gearObj.equippedRod === 'string' &&
     gearObj.equippedRod in ROD_MAP &&
     rods[gearObj.equippedRod as RodTierId] > 0
       ? (gearObj.equippedRod as RodTierId)
       : 'bamboo';
 
-  const equippedReel =
+  const equippedReel: ReelTierId =
     typeof gearObj.equippedReel === 'string' &&
     gearObj.equippedReel in REEL_MAP &&
     reels[gearObj.equippedReel as ReelTierId] > 0
       ? (gearObj.equippedReel as ReelTierId)
       : 'wood_reel';
 
-  const equippedLine =
+  const equippedLine: LineTierId =
     typeof gearObj.equippedLine === 'string' &&
     gearObj.equippedLine in LINE_MAP &&
     lines[gearObj.equippedLine as LineTierId] > 0
       ? (gearObj.equippedLine as LineTierId)
       : 'nylon';
 
-  const equippedCharm =
+  const equippedCharm: CharmTierId =
     typeof gearObj.equippedCharm === 'string' &&
     gearObj.equippedCharm in CHARM_MAP &&
     charms[gearObj.equippedCharm as CharmTierId] > 0
       ? (gearObj.equippedCharm as CharmTierId)
       : 'reed_float';
 
-  const unlockedSeas: SeaId[] = Array.isArray(obj.unlockedSeas)
-    ? Array.from(
-        new Set(
-          obj.unlockedSeas.filter((s): s is SeaId => typeof s === 'string' && s in SEA_MAP)
-        )
-      )
-    : ['coral'];
+  const unlockedSeas = filterValidUniqueIds<SeaId>(raw.unlockedSeas, SEA_MAP);
   if (!unlockedSeas.includes('coral')) unlockedSeas.unshift('coral');
 
   const currentSea: SeaId =
-    typeof obj.currentSea === 'string' && unlockedSeas.includes(obj.currentSea as SeaId)
-      ? (obj.currentSea as SeaId)
+    typeof raw.currentSea === 'string' && unlockedSeas.includes(raw.currentSea as SeaId)
+      ? (raw.currentSea as SeaId)
       : 'coral';
 
-  const chums = { ...base.inventory.chums };
-  if (invObj.chums && typeof invObj.chums === 'object') {
-    for (const k of Object.keys(chums) as ChumId[]) {
-      const v = (invObj.chums as Record<string, unknown>)[k];
-      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) chums[k] = Math.floor(v);
-    }
-  }
-
-  const baits = { ...base.inventory.baits };
-  if (invObj.baits && typeof invObj.baits === 'object') {
-    for (const k of Object.keys(baits) as BaitId[]) {
-      const v = (invObj.baits as Record<string, unknown>)[k];
-      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) baits[k] = Math.floor(v);
-    }
-  }
+  const chums = mergeIntMap(base.inventory.chums, invObj.chums);
+  const baits = mergeIntMap(base.inventory.baits, invObj.baits);
   baits.krill = 999;
+  const chests = mergeIntMap(base.inventory.chests, invObj.chests);
+  const potions = mergeIntMap(base.inventory.potions, invObj.potions);
 
-  const chests = { ...base.inventory.chests };
-  if (invObj.chests && typeof invObj.chests === 'object') {
-    for (const k of Object.keys(chests) as ChestTier[]) {
-      const v = (invObj.chests as Record<string, unknown>)[k];
-      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) chests[k] = Math.floor(v);
-    }
-  }
+  const activePotions = mergeIntMap(base.activePotions, raw.activePotions);
 
-  const potions = { ...base.inventory.potions };
-  if (invObj.potions && typeof invObj.potions === 'object') {
-    for (const k of Object.keys(potions) as PotionId[]) {
-      const v = (invObj.potions as Record<string, unknown>)[k];
-      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) potions[k] = Math.floor(v);
-    }
-  }
-
-  const activePotions = { ...base.activePotions };
-  if (obj.activePotions && typeof obj.activePotions === 'object') {
-    for (const k of Object.keys(POTION_MAP) as PotionId[]) {
-      const v = (obj.activePotions as Record<string, unknown>)[k];
-      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) activePotions[k] = v;
-    }
-  }
-
-  const rawWeather = obj.activeWeather as Record<string, unknown> | null;
+  const rawWeather = isPlainObject(raw.activeWeather) ? raw.activeWeather : null;
   const activeWeather =
     rawWeather &&
-    typeof rawWeather === 'object' &&
     typeof rawWeather.id === 'string' &&
     rawWeather.id in WEATHER_MAP &&
-    typeof rawWeather.expiresAt === 'number'
+    typeof rawWeather.expiresAt === 'number' &&
+    Number.isFinite(rawWeather.expiresAt)
       ? { id: rawWeather.id as WeatherEventId, expiresAt: rawWeather.expiresAt }
       : null;
 
-  const activeChumRaw = obj.activeChum as Record<string, unknown> | null;
+  const activeChumRaw = isPlainObject(raw.activeChum) ? raw.activeChum : null;
   const activeChum =
     activeChumRaw &&
-    typeof activeChumRaw === 'object' &&
     typeof activeChumRaw.id === 'string' &&
     activeChumRaw.id in CHUM_MAP &&
     typeof activeChumRaw.remainingCasts === 'number' &&
+    Number.isFinite(activeChumRaw.remainingCasts) &&
     activeChumRaw.remainingCasts > 0
       ? {
           id: activeChumRaw.id as ChumId,
@@ -820,118 +1473,226 @@ export function normalizeSave(raw: unknown): SaveState | null {
       : null;
 
   const currentBait: BaitId =
-    typeof obj.currentBait === 'string' && obj.currentBait in BAIT_MAP
-      ? (obj.currentBait as BaitId)
+    typeof raw.currentBait === 'string' && raw.currentBait in BAIT_MAP
+      ? (raw.currentBait as BaitId)
       : 'krill';
 
-  const currentStyle =
-    obj.currentStyle === 'float' || obj.currentStyle === 'lure' || obj.currentStyle === 'bottom'
-      ? obj.currentStyle
+  const currentStyle: FishingStyle =
+    typeof raw.currentStyle === 'string' && raw.currentStyle in FISHING_STYLE_META
+      ? (raw.currentStyle as FishingStyle)
       : 'float';
 
-  const pityObj = (obj.pity && typeof obj.pity === 'object' ? obj.pity : {}) as Record<string, unknown>;
+  const timeOfDay: TimeOfDay =
+    typeof raw.timeOfDay === 'string' && raw.timeOfDay in TIME_OF_DAY_META
+      ? (raw.timeOfDay as TimeOfDay)
+      : base.timeOfDay;
+
+  const tidePhase: TidePhase =
+    typeof raw.tidePhase === 'string' && raw.tidePhase in TIDE_PHASE_META
+      ? (raw.tidePhase as TidePhase)
+      : base.tidePhase;
+
+  const pityObj = isPlainObject(raw.pity) ? raw.pity : {};
   const pity = {
-    chest: typeof pityObj.chest === 'number' && Number.isFinite(pityObj.chest) ? Math.max(0, Math.floor(pityObj.chest)) : 0,
-    ssr: typeof pityObj.ssr === 'number' && Number.isFinite(pityObj.ssr) ? Math.max(0, Math.floor(pityObj.ssr)) : 0,
-    urStar: typeof pityObj.urStar === 'number' && Number.isFinite(pityObj.urStar) ? Math.max(0, Math.floor(pityObj.urStar)) : 0
+    chest: normalizeNonNegInt(pityObj.chest, 0),
+    ssr: normalizeNonNegInt(pityObj.ssr, 0),
+    urStar: normalizeNonNegInt(pityObj.urStar, 0)
+  };
+
+  const boatUpgrades = mergeIntMap(
+    base.boatUpgrades,
+    raw.boatUpgrades,
+    (k) => BOAT_UPGRADE_MAP[k].maxLevel
+  );
+
+  const anglerXp = normalizeNonNegInt(raw.anglerXp, 0);
+  const anglerRank =
+    typeof raw.anglerRank === 'number' && Number.isFinite(raw.anglerRank)
+      ? Math.max(1, Math.min(MAX_ANGLER_RANK, Math.floor(raw.anglerRank)))
+      : 1;
+
+  const masteryPerks = mergeIntMap(
+    base.masteryPerks,
+    raw.masteryPerks,
+    (k) => MASTERY_PERK_MAP[k].maxRank
+  );
+
+  const activeContracts = Array.isArray(raw.activeContracts)
+    ? raw.activeContracts
+        .map(normalizeContract)
+        .filter((c): c is ActiveContract => c !== null)
+        .slice(0, MAX_ACTIVE_CONTRACTS)
+    : [];
+
+  const marketTrends = Array.isArray(raw.marketTrends)
+    ? raw.marketTrends
+        .map(normalizeMarketTrend)
+        .filter((m): m is MarketTrend => m !== null)
+        .slice(0, MAX_MARKET_TRENDS)
+    : [];
+
+  const unlockedAchievements = filterValidUniqueIds(raw.unlockedAchievements, ACHIEVEMENT_MAP);
+  const claimedAchievements = filterValidUniqueIds(raw.claimedAchievements, ACHIEVEMENT_MAP);
+  const collectedBottles = filterValidUniqueIds(raw.collectedBottles, DRIFT_BOTTLE_MAP);
+
+  const tournamentWins: Record<string, number> = {};
+  if (isPlainObject(raw.tournamentWins)) {
+    for (const [k, v] of Object.entries(raw.tournamentWins)) {
+      if (k in TOURNAMENT_MAP && typeof v === 'number' && Number.isFinite(v) && v > 0) {
+        tournamentWins[k] = Math.floor(v);
+      }
+    }
+  }
+
+  const activeTournament = normalizeActiveTournament(raw.activeTournament);
+
+  const rawStats = isPlainObject(raw.stats) ? raw.stats : {};
+  const stats: CareerStats = {
+    perfectCasts: normalizeNonNegInt(rawStats.perfectCasts, 0),
+    perfectHooks: normalizeNonNegInt(rawStats.perfectHooks, 0),
+    perfectCounters: normalizeNonNegInt(rawStats.perfectCounters, 0),
+    cleanFights: normalizeNonNegInt(rawStats.cleanFights, 0),
+    nightCatches: normalizeNonNegInt(rawStats.nightCatches, 0),
+    bottlesFound: normalizeNonNegInt(rawStats.bottlesFound, 0),
+    contractsCompleted: normalizeNonNegInt(rawStats.contractsCompleted, 0),
+    tournamentsWon: normalizeNonNegInt(rawStats.tournamentsWon, 0),
+    heaviestCatchKg: normalizeNonNegFloat(rawStats.heaviestCatchKg, 0),
+    frenzyCatches: normalizeNonNegInt(rawStats.frenzyCatches, 0)
+  };
+
+  const rawSettings = isPlainObject(raw.settings) ? raw.settings : {};
+  const settings: GameSettings = {
+    ambienceVolume:
+      typeof rawSettings.ambienceVolume === 'number' && Number.isFinite(rawSettings.ambienceVolume)
+        ? Math.max(0, Math.min(1, rawSettings.ambienceVolume))
+        : DEFAULT_SETTINGS.ambienceVolume,
+    sfxVolume:
+      typeof rawSettings.sfxVolume === 'number' && Number.isFinite(rawSettings.sfxVolume)
+        ? Math.max(0, Math.min(1, rawSettings.sfxVolume))
+        : DEFAULT_SETTINGS.sfxVolume,
+    reduceShake:
+      typeof rawSettings.reduceShake === 'boolean'
+        ? rawSettings.reduceShake
+        : DEFAULT_SETTINGS.reduceShake,
+    reduceFlash:
+      typeof rawSettings.reduceFlash === 'boolean'
+        ? rawSettings.reduceFlash
+        : DEFAULT_SETTINGS.reduceFlash,
+    showSonar:
+      typeof rawSettings.showSonar === 'boolean'
+        ? rawSettings.showSonar
+        : DEFAULT_SETTINGS.showSonar
   };
 
   // Livewell restore
   const livewell = createEmptyLivewell();
-  if (obj.livewell && typeof obj.livewell === 'object') {
-    const lw = obj.livewell as Record<string, unknown>;
-    if (typeof lw.startedAt === 'number') livewell.startedAt = lw.startedAt;
-    if (typeof lw.totalCaught === 'number') livewell.totalCaught = Math.max(0, Math.floor(lw.totalCaught));
-    if (typeof lw.totalValue === 'number') livewell.totalValue = Math.max(0, Math.floor(lw.totalValue));
-    if (lw.stacks && typeof lw.stacks === 'object') {
-      for (const [k, v] of Object.entries(lw.stacks as Record<string, unknown>)) {
-        if (!v || typeof v !== 'object') continue;
-        const st = v as Record<string, unknown>;
+  if (isPlainObject(raw.livewell)) {
+    const lw = raw.livewell;
+    if (typeof lw.startedAt === 'number' && Number.isFinite(lw.startedAt)) {
+      livewell.startedAt = lw.startedAt;
+    }
+    livewell.totalCaught = normalizeNonNegInt(lw.totalCaught, 0);
+    livewell.totalValue = normalizeNonNegInt(lw.totalValue, 0);
+    if (isPlainObject(lw.stacks)) {
+      for (const [k, v] of Object.entries(lw.stacks)) {
+        if (!isPlainObject(v)) continue;
         if (
-          typeof st.fishId === 'string' &&
-          st.fishId in FISH_MAP &&
-          typeof st.grade === 'string' &&
-          st.grade in FISH_GRADES
+          typeof v.fishId === 'string' &&
+          v.fishId in FISH_MAP &&
+          typeof v.grade === 'string' &&
+          v.grade in FISH_GRADES
         ) {
           livewell.stacks[k] = {
             key: k,
-            fishId: st.fishId,
-            grade: st.grade as FishGrade,
-            count: Math.max(1, Number(st.count) || 1),
-            recentAdded: Math.max(0, Number(st.recentAdded) || 0),
-            unitPrice: Math.max(1, Number(st.unitPrice) || 10),
-            totalValue: Math.max(1, Number(st.totalValue) || 10),
-            bestWeightKg: Math.max(0.1, Number(st.bestWeightKg) || 1),
-            shinyCount: Math.max(0, Number(st.shinyCount) || 0)
+            fishId: v.fishId,
+            grade: v.grade as FishGrade,
+            count: Math.max(1, normalizeNonNegInt(v.count, 1)),
+            recentAdded: normalizeNonNegInt(v.recentAdded, 0),
+            unitPrice: Math.max(1, normalizeNonNegInt(v.unitPrice, 10)),
+            totalValue: Math.max(1, normalizeNonNegInt(v.totalValue, 10)),
+            bestWeightKg: Math.max(0.1, normalizeNonNegFloat(v.bestWeightKg, 1)),
+            shinyCount: normalizeNonNegInt(v.shinyCount, 0)
           };
         }
       }
     }
     if (Array.isArray(lw.starFishes)) {
-      livewell.starFishes = lw.starFishes.filter(
-        (sf) => sf && typeof sf === 'object' && typeof (sf as { serial?: string }).serial === 'string'
-      );
+      livewell.starFishes = lw.starFishes
+        .map(normalizeStarFish)
+        .filter((sf): sf is StarFishCatch => sf !== null);
     }
-    if (lw.chestDrops && typeof lw.chestDrops === 'object') {
-      for (const ct of ['silver', 'gold', 'legendary'] as ChestTier[]) {
-        livewell.chestDrops[ct] = Math.max(
-          0,
-          Math.floor(Number((lw.chestDrops as Record<string, unknown>)[ct]) || 0)
-        );
+    if (isPlainObject(lw.chestDrops)) {
+      for (const ct of Object.keys(CHEST_MAP) as ChestTier[]) {
+        livewell.chestDrops[ct] = normalizeNonNegInt(lw.chestDrops[ct], 0);
       }
     }
   }
 
-  const starVault = Array.isArray(obj.starVault)
-    ? obj.starVault
-        .filter((sf) => sf && typeof sf === 'object' && typeof (sf as { serial?: string }).serial === 'string')
-        .slice(0, 60)
+  const starVault = Array.isArray(raw.starVault)
+    ? raw.starVault
+        .map(normalizeStarFish)
+        .filter((sf): sf is StarFishCatch => sf !== null)
+        .slice(0, STAR_VAULT_MAX)
     : [];
 
-  const codex =
-    obj.codex && typeof obj.codex === 'object' ? (obj.codex as SaveState['codex']) : {};
-
-  const normalizeRecord = (r: unknown) => {
-    if (!r || typeof r !== 'object') return null;
-    const rec = r as Record<string, unknown>;
-    if (typeof rec.fishId !== 'string' || !(rec.fishId in FISH_MAP)) return null;
-    if (typeof rec.grade !== 'string' || !(rec.grade in FISH_GRADES)) {
-      rec.grade = 'R';
+  const codex: Record<string, CodexEntry> = {};
+  if (isPlainObject(raw.codex)) {
+    for (const [k, v] of Object.entries(raw.codex)) {
+      if (!(k in FISH_MAP) || !isPlainObject(v)) continue;
+      const bestCrown: CrownGrade =
+        typeof v.bestCrown === 'string' && VALID_CROWNS.has(v.bestCrown as CrownGrade)
+          ? (v.bestCrown as CrownGrade)
+          : 'C';
+      codex[k] = {
+        caughtCount: normalizeNonNegInt(v.caughtCount, 0),
+        shinyCount: normalizeNonNegInt(v.shinyCount, 0),
+        bestWeightKg: normalizeNonNegFloat(v.bestWeightKg, 0),
+        bestLengthCm: normalizeNonNegFloat(v.bestLengthCm, 0),
+        bestCrown,
+        firstCaughtAt:
+          typeof v.firstCaughtAt === 'number' && Number.isFinite(v.firstCaughtAt)
+            ? v.firstCaughtAt
+            : 0
+      };
     }
-    return rec;
-  };
+  }
 
-  const trophyWall = Array.isArray(obj.trophyWall)
-    ? ((obj.trophyWall.map(normalizeRecord).filter(Boolean).slice(0, 8) as unknown) as SaveState['trophyWall'])
+  const trophyWall = Array.isArray(raw.trophyWall)
+    ? raw.trophyWall
+        .map(normalizeCatchRecord)
+        .filter((r): r is CatchRecord => r !== null)
+        .slice(0, TROPHY_WALL_MAX)
     : [];
 
-  const topRecords = Array.isArray(obj.topRecords)
-    ? ((obj.topRecords.map(normalizeRecord).filter(Boolean).slice(0, 50) as unknown) as SaveState['topRecords'])
+  const topRecords = Array.isArray(raw.topRecords)
+    ? raw.topRecords
+        .map(normalizeCatchRecord)
+        .filter((r): r is CatchRecord => r !== null)
+        .slice(0, TOP_RECORDS_MAX)
     : [];
+
+  const coins = Math.max(0, Math.floor(raw.coins));
 
   return {
     version: APP_VERSION,
-    coins: Math.max(0, Math.floor(obj.coins)),
-    totalCoinsEarned:
-      typeof obj.totalCoinsEarned === 'number' && Number.isFinite(obj.totalCoinsEarned)
-        ? Math.max(0, Math.floor(obj.totalCoinsEarned))
-        : Math.max(0, Math.floor(obj.coins)),
-    totalCatches:
-      typeof obj.totalCatches === 'number' && Number.isFinite(obj.totalCatches)
-        ? Math.max(0, Math.floor(obj.totalCatches))
-        : 0,
+    coins,
+    totalCoinsEarned: normalizeNonNegInt(raw.totalCoinsEarned, coins),
+    totalCatches: normalizeNonNegInt(raw.totalCatches, 0),
     pityGauge:
-      typeof obj.pityGauge === 'number' && Number.isFinite(obj.pityGauge)
-        ? Math.max(0, Math.min(100, obj.pityGauge))
+      typeof raw.pityGauge === 'number' && Number.isFinite(raw.pityGauge)
+        ? Math.max(0, Math.min(100, raw.pityGauge))
         : 0,
     pity,
     currentSea,
     unlockedSeas,
     currentStyle,
     currentBait,
-    autoFishing: Boolean(obj.autoFishing),
-    autoPauseOnEpic: obj.autoPauseOnEpic === undefined ? true : Boolean(obj.autoPauseOnEpic),
-    soundEnabled: obj.soundEnabled === undefined ? true : Boolean(obj.soundEnabled),
+    autoFishing: Boolean(raw.autoFishing),
+    autoPauseOnEpic: raw.autoPauseOnEpic === undefined ? true : Boolean(raw.autoPauseOnEpic),
+    soundEnabled: raw.soundEnabled === undefined ? true : Boolean(raw.soundEnabled),
+    timeOfDay,
+    tidePhase,
+    seenIntro: Boolean(raw.seenIntro),
     activeChum,
     activePotions,
     activeWeather,
@@ -946,14 +1707,27 @@ export function normalizeSave(raw: unknown): SaveState | null {
       lines,
       charms
     },
+    boatUpgrades,
+    anglerXp,
+    anglerRank,
+    masteryPerks,
+    activeContracts,
+    marketTrends,
+    unlockedAchievements,
+    claimedAchievements,
+    collectedBottles,
+    tournamentWins,
+    activeTournament,
+    stats,
+    settings,
     livewell,
     starVault,
     codex,
     trophyWall,
     topRecords,
     lastSavedAt:
-      typeof obj.lastSavedAt === 'number' && Number.isFinite(obj.lastSavedAt)
-        ? obj.lastSavedAt
+      typeof raw.lastSavedAt === 'number' && Number.isFinite(raw.lastSavedAt)
+        ? raw.lastSavedAt
         : Date.now()
   };
 }
@@ -1080,7 +1854,11 @@ export function parseSaveImport(input: string): ParsedImportResult {
     }
   }
 
-  if (/^[A-Z]+[12]:/.test(compact) && !compact.startsWith(CODE_V2_PREFIX)) {
+  if (compact.startsWith(CODE_V2_PREFIX)) {
+    return { ok: false, error: 'ANGLER2 压缩存档码需通过异步导入流程解析。' };
+  }
+
+  if (/^[A-Z]+[12]:/.test(compact)) {
     return {
       ok: false,
       error: '跨游戏存档拒绝：该存档码不属于《神竿钓王 · Trophy Angler》。'
@@ -1182,10 +1960,33 @@ export async function parseSaveImportAsync(input: string): Promise<ParsedImportR
   }
 }
 
+export function getSpentMasteryPoints(state: SaveState): number {
+  let spent = 0;
+  const perks = state.masteryPerks;
+  if (!perks) return 0;
+  for (const id of Object.keys(MASTERY_PERK_MAP) as MasteryPerkId[]) {
+    const rank = perks[id];
+    if (typeof rank === 'number' && Number.isFinite(rank) && rank > 0) {
+      spent += Math.floor(rank);
+    }
+  }
+  return spent;
+}
+
+export function getAvailableMasteryPoints(state: SaveState): number {
+  const rank = Math.max(
+    1,
+    Math.floor(typeof state.anglerRank === 'number' && Number.isFinite(state.anglerRank) ? state.anglerRank : 1)
+  );
+  const basePoints = Math.max(0, rank - 1);
+  const bonusPoints = (rank >= 5 ? 1 : 0) + (rank >= 10 ? 1 : 0) + (rank >= 15 ? 1 : 0);
+  return Math.max(0, basePoints + bonusPoints - getSpentMasteryPoints(state));
+}
+
 export function computeGearPower(state: SaveState): number {
-  const rod = ROD_MAP[state.gear.equippedRod];
-  const reel = REEL_MAP[state.gear.equippedReel];
-  const line = LINE_MAP[state.gear.equippedLine];
+  const rod = ROD_MAP[state.gear.equippedRod] || ROD_MAP.bamboo;
+  const reel = REEL_MAP[state.gear.equippedReel] || REEL_MAP.wood_reel;
+  const line = LINE_MAP[state.gear.equippedLine] || LINE_MAP.nylon;
   const charm = CHARM_MAP[state.gear.equippedCharm] || CHARM_MAP.reed_float;
   const rodLv = Math.max(1, state.gear.rods[state.gear.equippedRod] || 1);
   const reelLv = Math.max(1, state.gear.reels[state.gear.equippedReel] || 1);
@@ -1196,5 +1997,15 @@ export function computeGearPower(state: SaveState): number {
   const reelP = Math.round(reel.power * (1 + (reelLv - 1) * 0.2));
   const lineP = Math.round(line.power * (1 + (lineLv - 1) * 0.18));
   const charmP = Math.round(charm.power * (1 + (charmLv - 1) * 0.18));
-  return rodP + reelP + lineP + charmP;
+
+  const boat = state.boatUpgrades;
+  const boatLevels = boat
+    ? Math.max(0, Math.floor(boat.livewell_tank || 0)) +
+      Math.max(0, Math.floor(boat.sonar_finder || 0)) +
+      Math.max(0, Math.floor(boat.deck_lamp || 0)) +
+      Math.max(0, Math.floor(boat.galley_ice || 0))
+    : 0;
+  const boatP = boatLevels * 12;
+
+  return rodP + reelP + lineP + charmP + boatP;
 }

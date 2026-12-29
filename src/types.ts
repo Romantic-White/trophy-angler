@@ -1,6 +1,23 @@
-export type SeaId = 'coral' | 'storm' | 'abyss' | 'aurora';
+export type SeaId =
+  | 'coral'
+  | 'mangrove'
+  | 'storm'
+  | 'wreck'
+  | 'abyss'
+  | 'aurora'
+  | 'celestial';
 
 export type FishingStyle = 'float' | 'lure' | 'bottom';
+
+export type TimeOfDay = 'dawn' | 'day' | 'dusk' | 'night';
+
+export type TidePhase = 'rising' | 'high' | 'falling' | 'spring';
+
+export type DepthLayer = 'surface' | 'mid' | 'deep';
+
+export type FishBehavior = 'agile' | 'sprinter' | 'diver' | 'jumper' | 'leviathan';
+
+export type FishStance = 'steady' | 'sprint' | 'dive' | 'breach' | 'exhausted';
 
 export type RarityId =
   | 'common'
@@ -15,20 +32,122 @@ export type FishGrade = 'N' | 'R' | 'SR' | 'SSR' | 'UR';
 
 export type CrownGrade = 'C' | 'B' | 'A' | 'S' | 'S+' | 'SSS';
 
-export type ChumId = 'bran' | 'goldfoil' | 'fluorescent';
+export type ChumId =
+  | 'bran'
+  | 'shrimp_paste'
+  | 'goldfoil'
+  | 'fluorescent'
+  | 'blood_chum'
+  | 'star_kelp';
 
-export type BaitId = 'krill' | 'spoon' | 'glowworm' | 'golden_bait';
+export type BaitId =
+  | 'krill'
+  | 'sandworm'
+  | 'spoon'
+  | 'live_minnow'
+  | 'glowworm'
+  | 'squid_strip'
+  | 'golden_bait'
+  | 'celestial_lure';
 
-export type PotionId = 'luck_potion' | 'speed_potion';
+export type PotionId =
+  | 'luck_potion'
+  | 'speed_potion'
+  | 'giant_brew'
+  | 'calm_tonic'
+  | 'market_pass';
 
-export type WeatherEventId = 'storm_tide' | 'aurora_surge' | 'golden_tide';
+export type WeatherEventId =
+  | 'storm_tide'
+  | 'aurora_surge'
+  | 'golden_tide'
+  | 'fog_tide'
+  | 'feeding_frenzy'
+  | 'star_eclipse';
 
 export type ChestTier = 'silver' | 'gold' | 'legendary';
 
-export type RodTierId = 'bamboo' | 'carbon' | 'gilded' | 'magma' | 'astral';
-export type ReelTierId = 'wood_reel' | 'alloy_reel' | 'turbo_reel' | 'titan_reel' | 'quantum_reel';
-export type LineTierId = 'nylon' | 'braid' | 'fluoro' | 'kevlar' | 'starthread';
-export type CharmTierId = 'reed_float' | 'lume_float' | 'lucky_bell' | 'star_pendant';
+export type RodTierId =
+  | 'bamboo'
+  | 'reed_iso'
+  | 'carbon'
+  | 'gilded'
+  | 'wreck_troll'
+  | 'magma'
+  | 'astral'
+  | 'celestial_rod';
+
+export type RodSpriteKey =
+  | 'bamboo'
+  | 'mangrove_rod'
+  | 'carbon'
+  | 'gilded'
+  | 'magma_rod'
+  | 'abyssal'
+  | 'celestial_rod';
+
+export type ReelTierId =
+  | 'wood_reel'
+  | 'fine_reel'
+  | 'alloy_reel'
+  | 'wreck_winch'
+  | 'turbo_reel'
+  | 'titan_reel'
+  | 'quantum_reel'
+  | 'celestial_reel';
+
+export type LineTierId =
+  | 'nylon'
+  | 'moss_pe'
+  | 'braid'
+  | 'fluoro'
+  | 'steel_trace'
+  | 'kevlar'
+  | 'starthread'
+  | 'celestial_line';
+
+export type CharmTierId =
+  | 'reed_float'
+  | 'feather_float'
+  | 'lume_float'
+  | 'brass_compass'
+  | 'lucky_bell'
+  | 'black_pearl'
+  | 'star_pendant'
+  | 'abyss_heart';
+
+export type BoatUpgradeId =
+  | 'livewell_tank'
+  | 'sonar_finder'
+  | 'deck_lamp'
+  | 'galley_ice';
+
+export type NpcId = 'captain_ahai' | 'aunt_lin' | 'dr_zhou' | 'master_chen';
+
+export type MasteryBranch = 'technique' | 'discovery' | 'commerce';
+
+export type MasteryPerkId =
+  | 'cast_precision'
+  | 'counter_mastery'
+  | 'drag_control'
+  | 'sonar_eye'
+  | 'treasure_hunter'
+  | 'star_whisperer'
+  | 'harbor_broker'
+  | 'chum_craft'
+  | 'long_voyage';
+
+export type ContractGoalKind =
+  | 'catch_any'
+  | 'catch_sea'
+  | 'catch_species'
+  | 'catch_style'
+  | 'catch_weight'
+  | 'catch_grade'
+  | 'catch_night'
+  | 'catch_predator'
+  | 'catch_deep'
+  | 'perfect_counter';
 
 export interface RarityMeta {
   id: RarityId;
@@ -47,6 +166,7 @@ export interface GradeMeta {
   id: FishGrade;
   label: string;
   name: string;
+  sealName: string;
   color: string;
   border: string;
   glow: string;
@@ -60,6 +180,9 @@ export interface PotionConfig {
   durationSec: number;
   rarityBoost: number;
   speedBoost: number;
+  weightBoost?: number;
+  tensionCalm?: number;
+  marketBoost?: number;
   accent: string;
   shortTag: string;
   description: string;
@@ -68,12 +191,13 @@ export interface PotionConfig {
 export interface WeatherEventConfig {
   id: WeatherEventId;
   name: string;
-  icon: string;
+  iconKey: string;
   accent: string;
   rarityMult: number;
   speedMult: number;
   starFishMult: number;
   valueMult: number;
+  weightMult?: number;
   description: string;
 }
 
@@ -134,19 +258,43 @@ export interface SeaConfig {
   id: SeaId;
   name: string;
   subtitle: string;
+  regionCode: string;
   bgAsset: string;
   unlockPower: number;
   unlockCoins: number;
-  ambientTheme: 'sunny' | 'storm' | 'abyss' | 'aurora';
+  ambientTheme: 'sunny' | 'mangrove' | 'storm' | 'wreck' | 'abyss' | 'aurora' | 'celestial';
   waterTint: string;
   highlightColor: string;
   difficulty: number;
   rewardMult: number;
+  depthRangeLabel: string;
   description: string;
+  captainNote: string;
 }
 
 export interface FishArtSpec {
-  silhouette: 'snapper' | 'mahi' | 'trevally' | 'sailfish' | 'barracuda' | 'grouper' | 'tuna' | 'marlin' | 'lantern' | 'coelacanth' | 'oarfish' | 'shark' | 'salmon' | 'sturgeon' | 'narwhal' | 'whaleshark';
+  silhouette:
+    | 'snapper'
+    | 'mahi'
+    | 'trevally'
+    | 'sailfish'
+    | 'barracuda'
+    | 'grouper'
+    | 'tuna'
+    | 'marlin'
+    | 'lantern'
+    | 'coelacanth'
+    | 'oarfish'
+    | 'shark'
+    | 'salmon'
+    | 'sturgeon'
+    | 'narwhal'
+    | 'whaleshark'
+    | 'ray'
+    | 'eel'
+    | 'squid'
+    | 'sunfish'
+    | 'nautilus';
   primary: string;
   secondary: string;
   accent: string;
@@ -165,6 +313,9 @@ export interface FishSpecies {
   preferredStyle: FishingStyle;
   isPredator: boolean;
   isDeepSea: boolean;
+  activeTimes: TimeOfDay[];
+  depthLayer: DepthLayer;
+  fightBehavior: FishBehavior;
   minWeightKg: number;
   maxWeightKg: number;
   minLengthCm: number;
@@ -172,6 +323,8 @@ export interface FishSpecies {
   basePrice: number;
   baseDropRate: number;
   fightPower: number;
+  habitatNote: string;
+  anglerTip: string;
   lore: string;
   art: FishArtSpec;
 }
@@ -201,6 +354,7 @@ export interface BaitConfig {
   rarityBonus: number;
   shinyBonus: number;
   weightBonus: number;
+  nightBonus?: number;
   accentColor: string;
   description: string;
 }
@@ -221,9 +375,10 @@ export interface GearItemConfig {
   coinBonus?: number;
   starShinyBonus?: number;
   perfectHookBonus?: number;
+  counterBonus?: number;
   unlockCoins: number;
   upgradeCostBase: number;
-  rodSpriteKey?: 'bamboo' | 'carbon' | 'gilded' | 'abyssal';
+  rodSpriteKey?: RodSpriteKey;
   rodPalette?: {
     shaft: string;
     shaftHighlight: string;
@@ -235,6 +390,18 @@ export interface GearItemConfig {
   description: string;
 }
 
+export interface BoatUpgradeConfig {
+  id: BoatUpgradeId;
+  name: string;
+  subtitle: string;
+  iconKey: string;
+  maxLevel: number;
+  baseCost: number;
+  costMult: number;
+  perLevelTag: string;
+  description: string;
+}
+
 export interface ChestConfig {
   id: ChestTier;
   name: string;
@@ -242,6 +409,122 @@ export interface ChestConfig {
   accent: string;
   badge: string;
   description: string;
+}
+
+export interface HarborNpcConfig {
+  id: NpcId;
+  name: string;
+  role: string;
+  accent: string;
+  greetings: Record<TimeOfDay, string>;
+  seaTips: Partial<Record<SeaId, string>>;
+}
+
+export interface ContractTemplate {
+  id: string;
+  npcId: NpcId;
+  title: string;
+  description: string;
+  minRank: number;
+  requiredSea?: SeaId;
+  goalKind: ContractGoalKind;
+  targetParam?: string;
+  targetCount: number;
+  rewardCoins: number;
+  rewardXp: number;
+  rewardChest?: ChestTier;
+  rewardBait?: { id: BaitId; amount: number };
+}
+
+export interface ActiveContract {
+  id: string;
+  templateId: string;
+  npcId: NpcId;
+  title: string;
+  description: string;
+  goalKind: ContractGoalKind;
+  targetParam?: string;
+  targetCount: number;
+  progress: number;
+  rewardCoins: number;
+  rewardXp: number;
+  rewardChest?: ChestTier;
+  rewardBait?: { id: BaitId; amount: number };
+  claimed: boolean;
+}
+
+export interface MarketTrend {
+  id: string;
+  headline: string;
+  npcQuote: string;
+  seaId?: SeaId;
+  trait?: 'predator' | 'deep' | 'night' | 'giant' | 'shiny';
+  speciesId?: string;
+  priceMult: number;
+  expiresAt: number;
+}
+
+export interface AnglerRankConfig {
+  rank: number;
+  title: string;
+  xpRequired: number;
+  perkSummary: string;
+}
+
+export interface MasteryPerkConfig {
+  id: MasteryPerkId;
+  branch: MasteryBranch;
+  name: string;
+  maxRank: number;
+  valuePerRank: number;
+  perRankDesc: string;
+  description: string;
+}
+
+export interface AchievementConfig {
+  id: string;
+  title: string;
+  badgeTitle: string;
+  category: 'catch' | 'explore' | 'skill' | 'collection' | 'wealth';
+  description: string;
+  rewardCoins: number;
+  rewardXp: number;
+  rewardChest?: ChestTier;
+}
+
+export interface DriftBottleEntry {
+  id: string;
+  seaId: SeaId;
+  title: string;
+  author: string;
+  dateLabel: string;
+  body: string;
+  bonusHint: string;
+}
+
+export interface TournamentConfig {
+  id: string;
+  name: string;
+  seaId: SeaId;
+  durationCasts: number;
+  metric: 'total_weight' | 'heaviest_single' | 'total_value';
+  entryFee: number;
+  prizeGold: number;
+  prizeSilver: number;
+  prizeBronze: number;
+  rewardChest: ChestTier;
+  description: string;
+  rivals: { name: string; title: string; baseScore: number; variance: number }[];
+}
+
+export interface ActiveTournamentState {
+  configId: string;
+  castsLeft: number;
+  playerScore: number;
+  bestFishName: string;
+  rivalScores: { name: string; title: string; score: number }[];
+  finished: boolean;
+  placement?: number;
 }
 
 export interface CatchRecord {
@@ -258,6 +541,7 @@ export interface CatchRecord {
   dropRatePct: number;
   style: FishingStyle;
   caughtAt: number;
+  timeOfDay?: TimeOfDay;
   isNewRecord?: boolean;
   isNewSpecies?: boolean;
   sold?: boolean;
@@ -279,6 +563,27 @@ export interface ActiveChumState {
   remainingCasts: number;
 }
 
+export interface GameSettings {
+  ambienceVolume: number; // 0..1
+  sfxVolume: number; // 0..1
+  reduceShake: boolean;
+  reduceFlash: boolean;
+  showSonar: boolean;
+}
+
+export interface CareerStats {
+  perfectCasts: number;
+  perfectHooks: number;
+  perfectCounters: number;
+  cleanFights: number;
+  nightCatches: number;
+  bottlesFound: number;
+  contractsCompleted: number;
+  tournamentsWon: number;
+  heaviestCatchKg: number;
+  frenzyCatches: number;
+}
+
 export interface SaveState {
   version: string;
   coins: number;
@@ -293,6 +598,9 @@ export interface SaveState {
   autoFishing: boolean;
   autoPauseOnEpic: boolean;
   soundEnabled: boolean;
+  timeOfDay: TimeOfDay;
+  tidePhase: TidePhase;
+  seenIntro: boolean;
   activeChum: ActiveChumState | null;
   activePotions: Record<PotionId, number>; // expiry timestamp ms
   activeWeather: ActiveWeatherState | null;
@@ -312,10 +620,23 @@ export interface SaveState {
     lines: Record<LineTierId, number>;
     charms: Record<CharmTierId, number>;
   };
+  boatUpgrades: Record<BoatUpgradeId, number>;
+  anglerXp: number;
+  anglerRank: number;
+  masteryPerks: Record<MasteryPerkId, number>;
+  activeContracts: ActiveContract[];
+  marketTrends: MarketTrend[];
+  unlockedAchievements: string[];
+  claimedAchievements: string[];
+  collectedBottles: string[];
+  tournamentWins: Record<string, number>;
+  activeTournament: ActiveTournamentState | null;
+  stats: CareerStats;
+  settings: GameSettings;
   livewell: LivewellState;
   starVault: StarFishCatch[]; // permanent top numbered star fish collection (max 60)
   codex: Record<string, CodexEntry>;
-  trophyWall: CatchRecord[]; // max 8
+  trophyWall: CatchRecord[]; // max 12
   topRecords: CatchRecord[]; // max 50
   lastSavedAt: number;
 }
@@ -354,8 +675,39 @@ export interface ActiveFishFight {
   perfectCast: boolean;
   perfectHook: boolean;
   furyBurstTimer: number;
+  stance: FishStance;
+  stanceTimer: number;
+  counterWindow: number;
+  counterPrompt: string;
+  counterSuccessCount: number;
+  zeroOverload: boolean;
+  frenzyBonus: boolean;
   isTreasureChest?: ChestTier | null;
   starFish?: StarFishCatch | null;
+}
+
+export interface FrenzySpot {
+  active: boolean;
+  x: number;
+  y: number;
+  expiresAt: number;
+  seaId: SeaId;
+}
+
+export interface FloatingBottle {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  bobPhase: number;
+  bottleId: string;
+}
+
+export interface SonarBlip {
+  depth: number; // 0.15..0.9
+  angle: number; // -1..1
+  strength: 'small' | 'medium' | 'large' | 'rare';
+  phase: number;
 }
 
 export interface ChestReward {

@@ -1,12 +1,12 @@
 {
-  "name": "神竿钓王 · Trophy Angler",
+  "name": "神竿钓王 · 沧溟海钓录",
   "short_name": "神竿钓王",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0C1B2A",
-  "theme_color": "#0C1B2A",
+  "background_color": "#14100D",
+  "theme_color": "#14100D",
   "icons": [
     {
       "src": "./icon-192.png",
@@ -23,8 +23,7 @@
     {
       "src": "./icon.svg",
       "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
+      "type": "image/svg+xml"
     }
   ]
 }

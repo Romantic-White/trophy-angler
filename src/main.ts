@@ -1,30 +1,51 @@
 import './style.css';
 import {
   APP_VERSION,
-  AUTHOR_SIGNATURE,
   BAIT_MAP,
+  DRIFT_BOTTLE_MAP,
   FISH_GRADES,
   FISH_MAP,
   FISHING_STYLE_META,
   PITY_MAX,
-  SEA_MAP
+  SEA_MAP,
+  STANCE_META,
+  TIDE_PHASE_META,
+  TIME_OF_DAY_META,
+  TOURNAMENT_MAP
 } from './data/gameData';
 import { FishingCanvas } from './engine/FishingCanvas';
 import { GameController, OfflineSummary } from './engine/GameController';
 import {
   ActiveFishFight,
+  ActiveTournamentState,
   BaitId,
+  BoatUpgradeId,
   CatchRecord,
   ChestReward,
   ChestTier,
   ChumId,
+  DriftBottleEntry,
   FishingStyle,
+  MasteryPerkId,
   PotionId,
   SaveState,
-  SeaId
+  SeaId,
+  TimeOfDay,
+  TournamentConfig
 } from './types';
 import {
+  CareerSubTab,
+  HarborTab,
+  renderBottleReadModal,
+  renderHarborModal,
+  renderIntroModal,
+  renderTournamentResultModal
+} from './ui/harborModals';
+import { IconName, icon } from './ui/icons';
+import {
   ActiveModalType,
+  HallTab,
+  WorkshopTab,
   escapeHtml,
   renderAppraisalModal,
   renderChestResultModal,
@@ -40,7 +61,6 @@ import {
 } from './ui/modals';
 import { preloadAllFishSprites } from './utils/fishArt';
 import {
-  getFullscreenIconSvg,
   isFullscreenActive,
   isFullscreenSupported,
   onFullscreenChange,
@@ -58,6 +78,27 @@ import {
   loadLocalSave,
   parseSaveImportAsync
 } from './utils/storage';
+
+const TIME_OF_DAY_ICON: Record<TimeOfDay, IconName> = {
+  dawn: 'sunrise',
+  day: 'sun',
+  dusk: 'sunset',
+  night: 'moon'
+};
+
+const STYLE_ICON: Record<FishingStyle, IconName> = {
+  float: 'float',
+  lure: 'rod',
+  bottom: 'anchor'
+};
+
+const ALL_POTION_IDS: PotionId[] = [
+  'luck_potion',
+  'speed_potion',
+  'giant_brew',
+  'calm_tonic',
+  'market_pass'
+];
 
 const root = document.getElementById('app')!;
 root.innerHTML = `
@@ -81,30 +122,62 @@ const modalLayerEl = document.getElementById('modal-layer')!;
 const toastContainerEl = document.getElementById('toast-container')!;
 
 const fishingCanvas = new FishingCanvas(canvasEl);
-preloadAllFishSprites();
+const initialSave = loadLocalSave();
+preloadAllFishSprites(initialSave.currentSea);
 
-// UI State
+// ===== UI State =====
 let activeModal: ActiveModalType = null;
-let hallTab: 'wall' | 'star' | 'codex' | 'top50' = 'codex';
-let workshopTab: 'loadout' | 'chests' | 'supplies' = 'loadout';
+let hallTab: HallTab = 'codex';
+let codexSeaFilter: SeaId | 'all' = 'all';
+let codexSearch = '';
+let isCodexComposing = false;
+
+let workshopTab: WorkshopTab = 'loadout';
 let workshopSlot: 'rod' | 'reel' | 'line' | 'charm' = 'rod';
+
+let harborTab: HarborTab = 'contracts';
+let careerSubTab: CareerSubTab = 'mastery';
 
 let pendingAppraisal: { record: CatchRecord; bonusChest: ChestTier | null } | null = null;
 let appraisalOpenedAt = 0;
 let lastCaughtRecord: CatchRecord | null = null;
 let appraisalAutoCloseTimer: number | null = null;
 let appraisalAutoCloseSec: number | null = null;
+
 let pendingChestResult: { tier: ChestTier; rewards: ChestReward[] } | null = null;
 let pendingPoster: { dataUrl: string; filename: string; title: string } | null = null;
 let pendingOffline: OfflineSummary | null = null;
+let pendingBottle: { entry: DriftBottleEntry; rewardCoins: number; isNew: boolean } | null = null;
+let bottleReturnToHarbor = false;
+
+interface TournamentResultPayload {
+  config: TournamentConfig;
+  result: ActiveTournamentState;
+  prizeCoins: number;
+}
+let pendingTournamentResult: TournamentResultPayload | null = null;
+let queuedTournamentResult: TournamentResultPayload | null = null;
+
 let importPreview: SaveState | null = null;
 let importError: string | null = null;
 let resetConfirming = false;
 let cachedSaveCode = '';
 let cachedSaveCodeVersion: 1 | 2 = 2;
 let saveCodeSeq = 0;
-// Default collapsed to keep sky & ocean view wide open!
+
+// Default collapsed to keep sky & ocean view wide open
 let sideRailCollapsed = true;
+let renderedFightRef: ActiveFishFight | null = null;
+
+function syncBodySettings(): void {
+  document.body.classList.toggle('reduce-flash', Boolean(ctrl.state.settings.reduceFlash));
+}
+
+function isTextInputElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable;
+}
 
 function stopAppraisalAutoClose(): void {
   if (appraisalAutoCloseTimer !== null) {
@@ -133,7 +206,7 @@ function startAppraisalAutoClose(): void {
     }
     const el = document.getElementById('appraisal-auto-close');
     if (el) {
-      el.textContent = `挂机中 · ${appraisalAutoCloseSec} 秒后自动收入渔护并收起`;
+      el.textContent = `守竿挂机中 · ${appraisalAutoCloseSec} 秒后自动收入渔护并收起`;
     }
   }, 1000);
 }
@@ -149,23 +222,30 @@ function showToast(message: string, tone: 'gold' | 'info' | 'danger' | 'epic' = 
   window.setTimeout(() => {
     el.style.transition = 'opacity 0.25s, transform 0.25s';
     el.style.opacity = '0';
-    el.style.transform = 'translateX(14px)';
+    el.style.transform = 'translateY(-8px)';
     window.setTimeout(() => el.remove(), 260);
   }, 3200);
 }
 
-const initialSave = loadLocalSave();
-
 const ctrl = new GameController(initialSave, fishingCanvas, {
   onStateChange: () => {
+    if (ctrl.lastCaughtRecord) {
+      lastCaughtRecord = ctrl.lastCaughtRecord;
+    }
+    syncBodySettings();
     renderHud();
-    // Preserve open modal scroll position & avoid tearing down static modals during background auto-fishing!
-    if (activeModal === 'livewell') {
+    // Preserve scroll and avoid disrupting modals with text inputs during background auto-fishing
+    if (activeModal === 'livewell' || activeModal === 'harbor') {
       renderModal(true);
     } else if (activeModal === 'workshop') {
-      const coinsSpan = document.getElementById('workshop-coins-val');
-      if (coinsSpan) {
-        coinsSpan.textContent = `💰 ${ctrl.state.coins.toLocaleString()}`;
+      const coinsEl = document.getElementById('workshop-coins-val');
+      if (coinsEl) {
+        const formatted = ctrl.state.coins.toLocaleString();
+        if (coinsEl.querySelector('svg')) {
+          coinsEl.innerHTML = `${icon('coin', 14)} <span>${formatted}</span>`;
+        } else {
+          coinsEl.textContent = formatted;
+        }
       }
     }
   },
@@ -198,7 +278,25 @@ const ctrl = new GameController(initialSave, fishingCanvas, {
     pendingOffline = summary;
     activeModal = 'offline';
     renderHud();
-    renderModal();
+    renderModal(false);
+  },
+  onBottleFound: (entry, rewardCoins, isNew) => {
+    bottleReturnToHarbor = false;
+    pendingBottle = { entry, rewardCoins, isNew };
+    activeModal = 'bottle_read';
+    renderHud();
+    renderModal(false);
+  },
+  onTournamentFinished: (config, result, prizeCoins) => {
+    const payload: TournamentResultPayload = { config, result, prizeCoins };
+    if (activeModal === 'appraisal') {
+      queuedTournamentResult = payload;
+      return;
+    }
+    pendingTournamentResult = payload;
+    activeModal = 'tournament_result';
+    renderHud();
+    renderModal(false);
   }
 });
 
@@ -208,121 +306,153 @@ function renderHud(): void {
   const s = ctrl.state;
   const currentSea = SEA_MAP[s.currentSea];
   const lwCount = s.livewell.totalCaught;
+  const unclaimedHarbor = ctrl.getUnclaimedHarborCount();
   const totalChests =
     (s.inventory.chests.silver || 0) +
     (s.inventory.chests.gold || 0) +
     (s.inventory.chests.legendary || 0);
+  const timeMeta = TIME_OF_DAY_META[s.timeOfDay];
+  const tideMeta = TIDE_PHASE_META[s.tidePhase];
+  const fsActive = isFullscreenActive();
 
-  // 1. Clean Minimal Top HUD: Left = Brand + 1 Sea Picker Pill; Right = 6 Clean Items
+  // 1. Top Vessel Chrome HUD (Grouped: Sea/Time | Assets | Core | System)
   hudTopEl.innerHTML = `
     <div class="hud-left-clean">
-      <div class="brand-badge">
-        <span class="brand-title">神竿钓王</span>
-        <span class="brand-sub">${APP_VERSION} · ${AUTHOR_SIGNATURE}</span>
-      </div>
       <button class="sea-picker-btn" data-action="open-modal" data-modal="sea_picker">
-        <span>📍 ${currentSea.name}</span>
-        <span class="caret">▾</span>
+        ${icon('map', 15)}
+        <span>${escapeHtml(currentSea.name)}</span>
+        <span class="caret">${icon('chevronDown', 13)}</span>
+      </button>
+      <button class="time-tide-pill" data-action="advance-time" title="锚泊候潮 · 点击切换时段与潮汐">
+        <span class="time-part">${icon(TIME_OF_DAY_ICON[s.timeOfDay], 13)} <span>${escapeHtml(timeMeta.shortLabel)}</span></span>
+        <span class="pill-sep"></span>
+        <span class="tide-part">${icon('tide', 13)} <span>${escapeHtml(tideMeta.shortLabel)}</span></span>
       </button>
     </div>
 
     <div class="hud-right-clean">
-      <div class="stat-pill coins">💰 ${s.coins.toLocaleString()}</div>
+      <div class="stat-pill coins">${icon('coin', 14)} <span>${s.coins.toLocaleString()}</span></div>
+      <button class="rank-pill" data-action="open-career" title="钓手生涯与专精">
+        ${icon('rank', 14)}
+        <span>Lv.${s.anglerRank}</span>
+      </button>
+      <span class="hud-divider"></span>
+      <button class="nav-btn harbor-btn" data-action="open-modal" data-modal="harbor">
+        ${icon('harbor', 15, 'nav-ico')}<span class="nav-lbl">港口</span>${
+          unclaimedHarbor > 0 ? `<span class="badge-dot">${unclaimedHarbor}</span>` : ''
+        }
+      </button>
       <button class="nav-btn livewell-btn" data-action="open-modal" data-modal="livewell">
-        <span class="nav-ico">📦</span><span class="nav-lbl">渔护</span>${
-          lwCount > 0 ? `<span class="badge-dot" style="background:#1bc97a;color:#061a10;">${lwCount}</span>` : ''
+        ${icon('livewell', 15, 'nav-ico')}<span class="nav-lbl">渔护</span>${
+          lwCount > 0
+            ? `<span class="badge-dot" style="background:var(--brass-mid);color:#1a1208;">${lwCount}</span>`
+            : ''
         }
       </button>
       <button class="nav-btn" data-action="open-modal" data-modal="hall">
-        <span class="nav-ico">🏆</span><span class="nav-lbl">图鉴</span>
+        ${icon('book', 15, 'nav-ico')}<span class="nav-lbl">博物志</span>
       </button>
       <button class="nav-btn" data-action="open-modal" data-modal="workshop">
-        <span class="nav-ico">⚒</span><span class="nav-lbl">渔具</span>${
+        ${icon('workshop', 15, 'nav-ico')}<span class="nav-lbl">工坊</span>${
           totalChests > 0 ? `<span class="badge-dot">${totalChests}</span>` : ''
         }
       </button>
-      <button class="nav-btn icon-only-btn" data-action="toggle-sound" aria-label="${s.soundEnabled ? '静音' : '开启音效'}">${s.soundEnabled ? '🔊' : '🔇'}</button>${
+      <span class="hud-divider"></span>
+      <button class="nav-btn icon-only-btn" data-action="toggle-sound" title="${s.soundEnabled ? '静音' : '开启音效'}" aria-label="${s.soundEnabled ? '静音' : '开启音效'}">
+        ${icon(s.soundEnabled ? 'soundOn' : 'soundOff', 15)}
+      </button>${
         isFullscreenSupported()
-          ? `<button class="nav-btn icon-only-btn fs-toggle-btn ${isFullscreenActive() ? 'is-fs-active' : ''}" data-action="toggle-fullscreen" title="${isFullscreenActive() ? '退出全屏' : '全屏'}" aria-label="${isFullscreenActive() ? '退出全屏' : '全屏'}">${getFullscreenIconSvg(isFullscreenActive())}</button>`
+          ? `<button class="nav-btn icon-only-btn fs-toggle-btn ${fsActive ? 'is-fs-active' : ''}" data-action="toggle-fullscreen" title="${fsActive ? '退出全屏' : '全屏'}" aria-label="${fsActive ? '退出全屏' : '全屏'}">${icon(fsActive ? 'fullscreenOff' : 'fullscreenOn', 15)}</button>`
           : ''
       }
-      <button class="nav-btn icon-only-btn" data-action="open-modal" data-modal="save" aria-label="存档与设置">💾</button>
+      <button class="nav-btn icon-only-btn" data-action="open-modal" data-modal="save" title="设置与存档" aria-label="设置与存档">
+        ${icon('sliders', 15)}
+      </button>
     </div>
   `;
 
-  // 2. Left Top Capsule (Collapsed by default so sky & sea stay wide open!)
+  // 2. Side Rail (Rates, Buffs & Active Tournament Tracker)
   renderSideRail();
 
-  // 3. Clean Bottom Action Dock: 3 Large Clear Buttons + 1 Guided Primary Cast/Reel Button + Fury
+  // 3. Bottom Boat-Rail Action Dock
   const phase = ctrl.phase;
   let mainBtnClass = 'main-action-btn';
-  let mainBtnLabel = '🎣 抛竿';
+  let mainBtnHtml = `${icon('rod', 18)} <span>抛竿</span>`;
   let guideText = '按住「抛竿」蓄力，松手甩竿入水';
 
   if (phase === 'charging') {
     mainBtnClass += ' pressed';
-    mainBtnLabel = '松手甩竿';
-    guideText = '对准水面金圈松手，可触发完美落点加成';
+    mainBtnHtml = `${icon('rod', 18)} <span>松手甩竿</span>`;
+    guideText = '对准水面金圈松手，可触发精准落点加成';
   } else if (phase === 'casting') {
-    mainBtnLabel = '抛线入水中…';
-    guideText = '鱼线正在飞向钓点…';
+    mainBtnHtml = `${icon('tide', 17)} <span>抛线入水中…</span>`;
+    guideText = '鱼线正在飞向标点…';
   } else if (phase === 'waiting') {
     if (s.currentStyle === 'lure') {
       mainBtnClass += ' lure-twitch';
-      mainBtnLabel = `⚡ 抽竿诱鱼 ×${ctrl.lureCombo}`;
+      mainBtnHtml = `${icon('bolt', 17)} <span>抽竿诱鱼 ×${ctrl.lureCombo}</span>`;
       guideText = '有节奏点按「抽竿诱鱼」，吸引大型掠食鱼咬钩';
     } else if (s.currentStyle === 'bottom') {
-      mainBtnLabel = '沉底守候中…';
-      guideText = '铅坠已沉底，耐心等待深海鱼或宝箱鱼讯';
+      mainBtnHtml = `${icon('anchor', 17)} <span>沉底守候中…</span>`;
+      guideText = '铅坠已沉底，耐心等待深海鱼或沉箱鱼讯';
     } else {
-      mainBtnLabel = '等待浮漂下沉…';
-      guideText = '盯紧水面浮漂，黑漂闪光时立刻点击提竿';
+      mainBtnHtml = `${icon('float', 17)} <span>等待浮漂下沉…</span>`;
+      guideText = '盯紧水面浮漂，黑漂闪光时立刻提竿';
     }
   } else if (phase === 'biting') {
     mainBtnClass += ' biting';
-    mainBtnLabel = '⚡ 提竿刺鱼！';
-    guideText = '有鱼咬钩了！趁现在立刻点击提竿！';
+    mainBtnHtml = `${icon('bolt', 18)} <span>提竿刺鱼</span>`;
+    guideText = '有鱼咬钩了，趁现在立刻点击提竿';
   } else if (phase === 'fighting') {
     mainBtnClass += ' fighting';
-    mainBtnLabel = '🎣 按住收线';
-    guideText = '按住收线、松手泄力，将张力稳在绿区消耗体力';
+    mainBtnHtml = `${icon('reel', 18)} <span>按住收线</span>`;
+    guideText = '按住收线、松手泄力，出现反制信号时按 Q / 点反制';
   }
 
+  const inFight = phase === 'fighting';
+  const counterReady = inFight && Boolean(ctrl.fight && ctrl.fight.counterWindow > 0);
   const furyVal = ctrl.fight ? Math.floor(ctrl.fight.fury) : 0;
-  const furyReady = phase === 'fighting' && furyVal >= 100;
+  const furyReady = inFight && furyVal >= 100;
   const activeStyleMeta = FISHING_STYLE_META[s.currentStyle];
   const currentBait = BAIT_MAP[s.currentBait];
   const activeTackleCount =
-    (s.activeChum ? 1 : 0) +
-    (ctrl.isPotionActive('luck_potion') ? 1 : 0) +
-    (ctrl.isPotionActive('speed_potion') ? 1 : 0);
+    (s.activeChum ? 1 : 0) + ALL_POTION_IDS.filter((pid) => ctrl.isPotionActive(pid)).length;
+  const offlineCapHours = Math.round(ctrl.getGearStats().offlineCapHours);
 
   bottomDockEl.innerHTML = `
     <div class="dock-clean-layout">
       <div class="dock-left-3">
         <button class="dock-big-btn" data-action="open-modal" data-modal="style_picker">
           <span class="big-btn-kicker">钓法</span>
-          <span class="big-btn-val">🎣 ${activeStyleMeta.name} ▾</span>
+          <span class="big-btn-val">${icon(STYLE_ICON[s.currentStyle], 14)} <span>${escapeHtml(activeStyleMeta.name)}</span> ${icon('chevronDown', 12)}</span>
         </button>
 
         <button class="dock-big-btn" data-action="open-modal" data-modal="tackle">
-          <span class="big-btn-kicker">饵料与打窝${activeTackleCount > 0 ? ` · ${activeTackleCount}生效` : ''}</span>
-          <span class="big-btn-val">🪱 ${currentBait.name.slice(-4)} ▾</span>
+          <span class="big-btn-kicker">饵料与窝${activeTackleCount > 0 ? ` · ${activeTackleCount}生效` : ''}</span>
+          <span class="big-btn-val">${icon('bait', 14)} <span>${escapeHtml(currentBait.name)}</span> ${icon('chevronDown', 12)}</span>
         </button>
 
         <button class="dock-big-btn auto-btn ${s.autoFishing ? 'auto-on' : ''}" data-action="toggle-auto">
-          <span class="big-btn-kicker">${s.autoFishing ? '自动收鱼' : '离线12h'}</span>
-          <span class="big-btn-val">${s.autoFishing ? '● 挂机中' : '🌙 挂机'}</span>
+          <span class="big-btn-kicker">${s.autoFishing ? '自动收鱼' : `离线${offlineCapHours}h`}</span>
+          <span class="big-btn-val">${icon(s.autoFishing ? 'auto' : 'moon', 14)} <span>${s.autoFishing ? '守竿中' : '守竿挂机'}</span></span>
         </button>
       </div>
 
       <div class="dock-right-action">
-        <div class="guide-hint">${guideText}</div>
+        ${
+          s.totalCatches < 2 || phase === 'biting' || phase === 'charging' || (phase === 'waiting' && s.currentStyle === 'lure')
+            ? `<div class="guide-hint">${guideText}</div>`
+            : ''
+        }
         <div class="action-controls">
-          <button id="main-action-btn" class="${mainBtnClass}" data-primary-action="1">${mainBtnLabel}</button>
-          <button id="fury-burst-btn" class="fury-circle-btn ${furyReady ? 'ready' : ''} ${phase === 'fighting' ? 'in-fight' : ''}" data-action="fury-burst">
-            <span style="font-size:17px;line-height:1;">🔥</span>
-            <span id="fury-btn-text">${furyReady ? '爆气' : phase === 'fighting' ? `${furyVal}%` : '爆气'}</span>
+          <button id="main-action-btn" class="${mainBtnClass}" data-primary-action="1">${mainBtnHtml}</button>
+          <button id="counter-pull-btn" class="counter-circle-btn ${counterReady ? 'ready' : ''} ${inFight ? 'in-fight' : ''}" data-action="counter-pull" title="压竿反制（快捷键 Q / W）">
+            ${icon('counter', 17)}
+            <span id="counter-btn-text">${counterReady ? '反制!' : '反制'}</span>
+          </button>
+          <button id="fury-burst-btn" class="fury-circle-btn ${furyReady ? 'ready' : ''} ${inFight ? 'in-fight' : ''}" data-action="fury-burst" title="爆气发力（快捷键 E / Shift）">
+            ${icon('flame', 17)}
+            <span id="fury-btn-text">${furyReady ? '爆气' : inFight ? `${furyVal}%` : '爆气'}</span>
           </button>
         </div>
       </div>
@@ -332,6 +462,31 @@ function renderHud(): void {
   bindMainActionButton();
 }
 
+function renderTournamentLivePill(): string {
+  const t = ctrl.state.activeTournament;
+  if (!t || t.finished) return '';
+  const cfg = TOURNAMENT_MAP[t.configId];
+  if (!cfg) return '';
+
+  const leaderScore = Math.max(t.playerScore, ...t.rivalScores.map((r) => r.score));
+  const placement = 1 + t.rivalScores.filter((r) => r.score > t.playerScore).length;
+  const formatScore = (val: number) =>
+    cfg.metric === 'total_value' ? `${Math.round(val).toLocaleString()} 渔币` : `${val.toFixed(1)} kg`;
+
+  return `
+    <button class="tournament-live-pill" data-action="open-tournaments">
+      <span class="tournament-live-head">
+        <span>${icon('tournament', 13)} ${escapeHtml(cfg.name)}</span>
+        <span>余 ${t.castsLeft} 竿</span>
+      </span>
+      <span class="tournament-live-meta">
+        <span>我方 ${formatScore(t.playerScore)} · 第${placement}</span>
+        <span>榜首 ${formatScore(leaderScore)}</span>
+      </span>
+    </button>
+  `;
+}
+
 function renderSideRail(): void {
   const s = ctrl.state;
   const rates = ctrl.getLiveGradeRates();
@@ -339,6 +494,8 @@ function renderSideRail(): void {
   const hideRailForFight =
     ctrl.phase === 'fighting' && (window.innerWidth <= 720 || window.innerHeight <= 540);
   sideRailEl.style.display = hideRailForFight ? 'none' : 'flex';
+
+  const tournamentHtml = renderTournamentLivePill();
 
   if (sideRailCollapsed) {
     const recentName = lastCaughtRecord
@@ -353,16 +510,19 @@ function renderSideRail(): void {
     sideRailEl.innerHTML = `
       <div class="collapsed-rail-row">
         <button class="rate-capsule-btn" data-action="toggle-rail">
-          <span>📊 掉率与保底 ▾</span>
+          ${icon('compass', 13)}
+          <span>潮汐海况</span>
+          ${icon('chevronDown', 12)}
         </button>
         ${recentHtml}
         ${buffs
           .map(
             (b) =>
-              `<span class="mini-buff-badge" style="--accent:${b.accent};">${b.icon} ${b.detail}</span>`
+              `<span class="mini-buff-badge" style="--accent:${b.accent};">${icon(b.iconKey as IconName, 13)} <span>${escapeHtml(b.detail)}</span></span>`
           )
           .join('')}
       </div>
+      ${tournamentHtml}
     `;
     return;
   }
@@ -370,8 +530,8 @@ function renderSideRail(): void {
   sideRailEl.innerHTML = `
     <div class="rail-card">
       <div class="rail-title">
-        <span>📊 实时掉率与三重保底</span>
-        <button style="color:#cfd8ea;font-size:11px;font-weight:700;" data-action="toggle-rail">收起 ▴</button>
+        <span>${icon('compass', 13)} 实时掉率与三重保底</span>
+        <button class="btn-subtle-link" data-action="toggle-rail">收起 ${icon('chevronUp', 12)}</button>
       </div>
       <div class="rate-row">
         <span class="rate-pill" style="color:${FISH_GRADES.N.color};">N ${rates.N}%</span>
@@ -379,22 +539,22 @@ function renderSideRail(): void {
         <span class="rate-pill" style="color:${FISH_GRADES.SR.color};">SR ${rates.SR}%</span>
         <span class="rate-pill" style="color:${FISH_GRADES.SSR.color};">SSR ${rates.SSR}%</span>
         <span class="rate-pill" style="color:${FISH_GRADES.UR.color};">UR ${rates.UR}%</span>
-        <span class="rate-pill" style="color:#ff85c0;">星 ${rates.starFishPct}%</span>
+        <span class="rate-pill" style="color:#df6c92;">星 ${rates.starFishPct}%</span>
       </div>
       <div class="pity-grid">
         <div class="pity-item">
-          <span class="pity-label">🎁 秘箱保底</span>
-          <div class="pity-track"><div class="pity-fill" style="width:${(s.pity.chest / PITY_MAX.chest) * 100}%;background:#64efff;"></div></div>
+          <span class="pity-label">${icon('chest', 12)} 秘箱保底</span>
+          <div class="pity-track"><div class="pity-fill" style="width:${(s.pity.chest / PITY_MAX.chest) * 100}%;background:#58b8c8;"></div></div>
           <span class="pity-num">${s.pity.chest}/${PITY_MAX.chest}</span>
         </div>
         <div class="pity-item">
-          <span class="pity-label">🌟 SSR保底</span>
-          <div class="pity-track"><div class="pity-fill" style="width:${(s.pity.ssr / PITY_MAX.ssr) * 100}%;background:#ffb732;"></div></div>
+          <span class="pity-label">${icon('star', 12)} SSR保底</span>
+          <div class="pity-track"><div class="pity-fill" style="width:${(s.pity.ssr / PITY_MAX.ssr) * 100}%;background:#e2a840;"></div></div>
           <span class="pity-num">${s.pity.ssr}/${PITY_MAX.ssr}</span>
         </div>
         <div class="pity-item">
-          <span class="pity-label">🔥 UR/星鱼</span>
-          <div class="pity-track"><div class="pity-fill" style="width:${(s.pity.urStar / PITY_MAX.urStar) * 100}%;background:#ff4d8d;"></div></div>
+          <span class="pity-label">${icon('sparkle', 12)} UR/星鱼</span>
+          <div class="pity-track"><div class="pity-fill" style="width:${(s.pity.urStar / PITY_MAX.urStar) * 100}%;background:#df6c92;"></div></div>
           <span class="pity-num">${s.pity.urStar}/${PITY_MAX.urStar}</span>
         </div>
       </div>
@@ -404,48 +564,71 @@ function renderSideRail(): void {
               ${buffs
                 .map(
                   (b) =>
-                    `<span class="buff-chip" style="--accent:${b.accent};">${b.icon} ${escapeHtml(b.label)} <span class="buff-time">${b.detail}</span></span>`
+                    `<span class="buff-chip" style="--accent:${b.accent};">${icon(b.iconKey as IconName, 13)} ${escapeHtml(b.label)} <span class="buff-time">${escapeHtml(b.detail)}</span></span>`
                 )
                 .join('')}
             </div>`
           : ''
       }
     </div>
+    ${tournamentHtml}
   `;
 }
 
+// ===== 60fps Tactical Fight HUD =====
+
 function updateFightHudFrame(): void {
-  if (ctrl.phase !== 'fighting' || !ctrl.fight) {
+  const isFightingNow = ctrl.phase === 'fighting' && Boolean(ctrl.fight);
+  document.body.classList.toggle('is-fighting', isFightingNow);
+  if (!isFightingNow || !ctrl.fight) {
     if (fightHudEl.style.display !== 'none') {
       fightHudEl.style.display = 'none';
     }
+    renderedFightRef = null;
     return;
   }
 
   const f = ctrl.fight;
   const gm = FISH_GRADES[f.grade];
+  const stanceMeta = STANCE_META[f.stance];
   const staminaPct = Math.max(0, Math.min(100, (f.stamina / Math.max(1, f.maxStamina)) * 100));
   const furyPct = Math.max(0, Math.min(100, f.fury));
 
-  if (fightHudEl.style.display === 'none') {
+  if (fightHudEl.style.display === 'none' || renderedFightRef !== f) {
+    renderedFightRef = f;
     fightHudEl.style.display = 'block';
     fightHudEl.innerHTML = `
       <div class="fight-header">
         <div class="fight-fish-name">
           <span class="grade-tag" style="background:${gm.color};">${gm.label}</span>
-          <span style="color:#fff8e6;">${escapeHtml(f.species.name)}</span>
-          ${f.isShiny ? '<span style="color:#7ef9ff;font-size:12px;">✨异色</span>' : ''}
-          ${f.starFish ? `<span style="color:#ff7ab8;font-size:12px;">${f.starFish.serial}</span>` : ''}
+          <span>${escapeHtml(f.species.name)}</span>
+          ${
+            f.isShiny
+              ? `<span style="color:#8fd8e6;font-size:11.5px;display:inline-flex;align-items:center;gap:2px;">${icon('sparkle', 12)}异色</span>`
+              : ''
+          }
+          ${
+            f.starFish
+              ? `<span style="color:#df6c92;font-size:11.5px;">${escapeHtml(f.starFish.serial)}</span>`
+              : ''
+          }
         </div>
-        <span style="font-size:11px;color:#ffd866;font-weight:800;">稳在绿区控力收线</span>
+        <span id="fh-stance-badge" class="stance-badge stance-${f.stance}">${escapeHtml(stanceMeta.shortTag)}</span>
+      </div>
+      <div id="fh-counter-banner" class="counter-banner" style="display:none;">
+        <span style="display:inline-flex;align-items:center;gap:5px;">
+          ${icon('counter', 14)}
+          <span id="fh-counter-text"></span>
+        </span>
+        <span class="counter-banner-key">按 Q / 点击反制</span>
       </div>
       <div class="bar-label-row">
-        <span>🐟 鱼体耐力</span>
+        <span>${icon('fish', 12)} 鱼体耐力</span>
         <span id="fh-stamina-txt">${Math.ceil(staminaPct)}%</span>
       </div>
       <div class="stamina-bar"><div id="fh-stamina-fill" class="stamina-fill" style="width:${staminaPct}%;"></div></div>
       <div class="bar-label-row">
-        <span>⚡ 鱼线张力</span>
+        <span>${icon('bolt', 12)} 鱼线张力</span>
         <span id="fh-tension-txt">${Math.round(f.tension)}%</span>
       </div>
       <div class="tension-track">
@@ -453,7 +636,7 @@ function updateFightHudFrame(): void {
         <div id="fh-tension-marker" class="tension-marker" style="left:${f.tension}%;"></div>
       </div>
       <div class="bar-label-row">
-        <span>🔥 爆气充能（满 100% 按 E / 爆气键）</span>
+        <span>${icon('flame', 12)} 爆气充能（满 100% 按 E / 爆气键）</span>
         <span id="fh-fury-txt">${Math.floor(furyPct)}%</span>
       </div>
       <div class="fury-track"><div id="fh-fury-fill" class="fury-fill" style="width:${furyPct}%;"></div></div>
@@ -462,24 +645,50 @@ function updateFightHudFrame(): void {
         <span id="fh-break-txt">过载提醒：0%</span>
       </div>
     `;
-  } else {
-    const stFill = document.getElementById('fh-stamina-fill');
-    const stTxt = document.getElementById('fh-stamina-txt');
-    const tnMark = document.getElementById('fh-tension-marker');
-    const tnTxt = document.getElementById('fh-tension-txt');
-    const fyFill = document.getElementById('fh-fury-fill');
-    const fyTxt = document.getElementById('fh-fury-txt');
-    const escTxt = document.getElementById('fh-escape-txt');
-    const brkTxt = document.getElementById('fh-break-txt');
+  }
 
-    if (stFill) stFill.style.width = `${staminaPct.toFixed(1)}%`;
-    if (stTxt) stTxt.textContent = `${Math.ceil(staminaPct)}%`;
-    if (tnMark) tnMark.style.left = `${f.tension.toFixed(1)}%`;
-    if (tnTxt) tnTxt.textContent = `${Math.round(f.tension)}%`;
-    if (fyFill) fyFill.style.width = `${furyPct.toFixed(1)}%`;
-    if (fyTxt) fyTxt.textContent = furyPct >= 100 ? '🔥 已蓄满，可点击爆气！' : `${Math.floor(furyPct)}%`;
-    if (escTxt) escTxt.textContent = `松线逃脱：${Math.round(f.escapeProgress)}%`;
-    if (brkTxt) brkTxt.textContent = `过载提醒：${Math.round(f.breakProgress)}%`;
+  const stanceEl = document.getElementById('fh-stance-badge');
+  const counterBannerEl = document.getElementById('fh-counter-banner');
+  const counterTextEl = document.getElementById('fh-counter-text');
+  const stFill = document.getElementById('fh-stamina-fill');
+  const stTxt = document.getElementById('fh-stamina-txt');
+  const tnMark = document.getElementById('fh-tension-marker');
+  const tnTxt = document.getElementById('fh-tension-txt');
+  const fyFill = document.getElementById('fh-fury-fill');
+  const fyTxt = document.getElementById('fh-fury-txt');
+  const escTxt = document.getElementById('fh-escape-txt');
+  const brkTxt = document.getElementById('fh-break-txt');
+
+  if (stanceEl) {
+    const nextClass = `stance-badge stance-${f.stance}`;
+    if (stanceEl.className !== nextClass) stanceEl.className = nextClass;
+    if (stanceEl.textContent !== stanceMeta.shortTag) stanceEl.textContent = stanceMeta.shortTag;
+  }
+
+  const counterActive = f.counterWindow > 0;
+  if (counterBannerEl) {
+    counterBannerEl.style.display = counterActive ? 'flex' : 'none';
+  }
+  if (counterActive && counterTextEl) {
+    const prompt = f.counterPrompt || '抓住窗口压竿反制';
+    if (counterTextEl.textContent !== prompt) counterTextEl.textContent = prompt;
+  }
+
+  if (stFill) stFill.style.width = `${staminaPct.toFixed(1)}%`;
+  if (stTxt) stTxt.textContent = `${Math.ceil(staminaPct)}%`;
+  if (tnMark) tnMark.style.left = `${f.tension.toFixed(1)}%`;
+  if (tnTxt) tnTxt.textContent = `${Math.round(f.tension)}%`;
+  if (fyFill) fyFill.style.width = `${furyPct.toFixed(1)}%`;
+  if (fyTxt) fyTxt.textContent = furyPct >= 100 ? '已蓄满，可释放爆气' : `${Math.floor(furyPct)}%`;
+  if (escTxt) escTxt.textContent = `松线逃脱：${Math.round(f.escapeProgress)}%`;
+  if (brkTxt) brkTxt.textContent = `过载提醒：${Math.round(f.breakProgress)}%`;
+
+  const counterBtn = document.getElementById('counter-pull-btn');
+  const counterBtnText = document.getElementById('counter-btn-text');
+  if (counterBtn && counterBtnText) {
+    counterBtn.classList.toggle('ready', counterActive);
+    counterBtn.classList.add('in-fight');
+    counterBtnText.textContent = counterActive ? '反制!' : '反制';
   }
 
   const furyBtn = document.getElementById('fury-burst-btn');
@@ -487,9 +696,12 @@ function updateFightHudFrame(): void {
   if (furyBtn && furyBtnText) {
     const isReady = furyPct >= 100;
     furyBtn.classList.toggle('ready', isReady);
+    furyBtn.classList.add('in-fight');
     furyBtnText.textContent = isReady ? '爆气' : `${Math.floor(furyPct)}%`;
   }
 }
+
+// ===== Modal Rendering =====
 
 function renderModal(preserveScroll = true): void {
   if (!activeModal) {
@@ -497,12 +709,15 @@ function renderModal(preserveScroll = true): void {
     return;
   }
 
-  // Capture existing scroll positions across all scrollable containers before updating DOM
   const savedScrolls: { top: number; left: number }[] = [];
   if (preserveScroll) {
-    modalLayerEl.querySelectorAll<HTMLElement>('.modal-body, .appraisal-panel').forEach((el) => {
-      savedScrolls.push({ top: el.scrollTop, left: el.scrollLeft });
-    });
+    modalLayerEl
+      .querySelectorAll<HTMLElement>(
+        '.modal-body, .appraisal-panel, .bottle-modal-panel, .intro-modal-panel'
+      )
+      .forEach((el) => {
+        savedScrolls.push({ top: el.scrollTop, left: el.scrollLeft });
+      });
   }
 
   if (activeModal === 'sea_picker') {
@@ -514,9 +729,11 @@ function renderModal(preserveScroll = true): void {
   } else if (activeModal === 'livewell') {
     modalLayerEl.innerHTML = renderLivewellModal(ctrl);
   } else if (activeModal === 'hall') {
-    modalLayerEl.innerHTML = renderHallModal(ctrl, hallTab);
+    modalLayerEl.innerHTML = renderHallModal(ctrl, hallTab, codexSeaFilter, codexSearch);
   } else if (activeModal === 'workshop') {
     modalLayerEl.innerHTML = renderWorkshopModal(ctrl, workshopTab, workshopSlot);
+  } else if (activeModal === 'harbor') {
+    modalLayerEl.innerHTML = renderHarborModal(ctrl, harborTab, careerSubTab);
   } else if (activeModal === 'save') {
     modalLayerEl.innerHTML = renderSaveModal(
       ctrl,
@@ -528,15 +745,24 @@ function renderModal(preserveScroll = true): void {
     );
     bindSaveFileInput();
   } else if (activeModal === 'appraisal' && pendingAppraisal) {
-    const alreadyMounted = ctrl.state.trophyWall.some(
-      (r) => r.uid === pendingAppraisal!.record.uid
-    );
+    const rec = pendingAppraisal.record;
+    const alreadyMounted = ctrl.state.trophyWall.some((r) => r.uid === rec.uid);
+    const species = FISH_MAP[rec.fishId];
+    const marketLabel = species
+      ? ctrl.getActiveMarketMatch(
+          species,
+          rec.isShiny,
+          rec.weightKg,
+          rec.timeOfDay ?? ctrl.state.timeOfDay
+        )?.label ?? null
+      : null;
     modalLayerEl.innerHTML = renderAppraisalModal(
-      pendingAppraisal.record,
+      rec,
       pendingAppraisal.bonusChest,
       alreadyMounted,
       appraisalAutoCloseSec,
-      Boolean(pendingAppraisal.record.sold || pendingAppraisal.record.inLivewell)
+      Boolean(rec.sold || rec.inLivewell),
+      marketLabel
     );
   } else if (activeModal === 'chest_result' && pendingChestResult) {
     modalLayerEl.innerHTML = renderChestResultModal(
@@ -551,17 +777,34 @@ function renderModal(preserveScroll = true): void {
     );
   } else if (activeModal === 'offline' && pendingOffline) {
     modalLayerEl.innerHTML = renderOfflineModal(pendingOffline);
+  } else if (activeModal === 'bottle_read' && pendingBottle) {
+    modalLayerEl.innerHTML = renderBottleReadModal(
+      pendingBottle.entry,
+      pendingBottle.rewardCoins,
+      pendingBottle.isNew
+    );
+  } else if (activeModal === 'intro') {
+    modalLayerEl.innerHTML = renderIntroModal(ctrl);
+  } else if (activeModal === 'tournament_result' && pendingTournamentResult) {
+    modalLayerEl.innerHTML = renderTournamentResultModal(
+      pendingTournamentResult.config,
+      pendingTournamentResult.result,
+      pendingTournamentResult.prizeCoins
+    );
   }
 
-  // Restore scroll positions synchronously so background catches NEVER jump scroll back to top!
   if (preserveScroll && savedScrolls.length > 0) {
-    modalLayerEl.querySelectorAll<HTMLElement>('.modal-body, .appraisal-panel').forEach((el, idx) => {
-      const pos = savedScrolls[idx];
-      if (pos) {
-        el.scrollTop = pos.top;
-        el.scrollLeft = pos.left;
-      }
-    });
+    modalLayerEl
+      .querySelectorAll<HTMLElement>(
+        '.modal-body, .appraisal-panel, .bottle-modal-panel, .intro-modal-panel'
+      )
+      .forEach((el, idx) => {
+        const pos = savedScrolls[idx];
+        if (pos) {
+          el.scrollTop = pos.top;
+          el.scrollLeft = pos.left;
+        }
+      });
   }
 }
 
@@ -621,7 +864,7 @@ function bindSaveFileInput(): void {
           importPreview = res.state;
           importError = null;
         }
-        renderModal();
+        renderModal(true);
       });
     };
     reader.readAsText(file);
@@ -638,56 +881,48 @@ function bindMainActionButton(): void {
   });
 }
 
-// ===== Global Pointer & Keyboard Input =====
-
-canvasEl.addEventListener('pointerdown', (e) => {
-  if (activeModal) return;
-  e.preventDefault();
-  ctrl.handleActionDown();
-});
-
-window.addEventListener('pointerup', () => {
-  ctrl.handleActionUp();
-});
-
-window.addEventListener('pointercancel', () => {
-  ctrl.handleActionUp();
-});
-
-window.addEventListener('keydown', (e) => {
-  if (activeModal) {
-    if (e.key === 'Escape' && activeModal !== 'appraisal') {
-      closeModal();
-    }
-    return;
-  }
-  if (e.code === 'Space' && !e.repeat) {
-    e.preventDefault();
-    ctrl.handleActionDown();
-  } else if ((e.code === 'KeyE' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) {
-    e.preventDefault();
-    ctrl.triggerFuryBurst();
-  }
-});
-
-window.addEventListener('keyup', (e) => {
-  if (e.code === 'Space') {
-    ctrl.handleActionUp();
-  }
-});
+function openQueuedTournamentIfAny(): boolean {
+  if (!queuedTournamentResult) return false;
+  pendingTournamentResult = queuedTournamentResult;
+  queuedTournamentResult = null;
+  activeModal = 'tournament_result';
+  renderModal(false);
+  renderHud();
+  return true;
+}
 
 function closeModal(): void {
   stopAppraisalAutoClose();
+  if (activeModal === 'intro') {
+    ctrl.dismissIntro();
+  }
   if (activeModal === 'appraisal' && pendingAppraisal) {
     if (!pendingAppraisal.record.sold && !pendingAppraisal.record.inLivewell) {
       ctrl.storeCatchToLivewell(pendingAppraisal.record);
     }
     pendingAppraisal = null;
   }
+  if (activeModal === 'bottle_read') {
+    pendingBottle = null;
+    if (bottleReturnToHarbor) {
+      bottleReturnToHarbor = false;
+      activeModal = 'harbor';
+      renderModal(false);
+      renderHud();
+      return;
+    }
+  }
+  if (activeModal === 'tournament_result') {
+    pendingTournamentResult = null;
+  }
+
   activeModal = null;
   importPreview = null;
   importError = null;
   resetConfirming = false;
+
+  if (openQueuedTournamentIfAny()) return;
+
   renderModal(false);
   renderHud();
 }
@@ -701,7 +936,7 @@ async function openRecordPoster(record: CatchRecord): Promise<void> {
     title: '神竿钓王 · 渔获记录'
   };
   activeModal = 'poster';
-  renderModal();
+  renderModal(false);
 }
 
 async function openLivewellPoster(): Promise<void> {
@@ -713,18 +948,139 @@ async function openLivewellPoster(): Promise<void> {
     title: '神竿钓王 · 渔护记录'
   };
   activeModal = 'poster';
-  renderModal();
+  renderModal(false);
 }
+
+// ===== Global Audio Unlock, Pointer & Keyboard Input =====
+
+function unlockAudioOnce(): void {
+  ctrl.markSoundUnlocked();
+}
+window.addEventListener('pointerdown', unlockAudioOnce, { once: true });
+window.addEventListener('keydown', unlockAudioOnce, { once: true });
+
+canvasEl.addEventListener('pointerdown', (e) => {
+  if (activeModal) return;
+  e.preventDefault();
+  ctrl.markSoundUnlocked();
+  if (ctrl.tryCollectFloatingBottle(e.clientX, e.clientY)) return;
+  ctrl.handleActionDown();
+});
+
+window.addEventListener('pointerup', () => {
+  ctrl.handleActionUp();
+});
+
+window.addEventListener('pointercancel', () => {
+  ctrl.handleActionUp();
+});
+
+window.addEventListener('keydown', (e) => {
+  if (activeModal) {
+    if (e.key === 'Escape' && activeModal !== 'appraisal' && activeModal !== 'intro') {
+      closeModal();
+    }
+    return;
+  }
+
+  if (isTextInputElement(e.target)) return;
+
+  if (e.code === 'Space' && !e.repeat) {
+    e.preventDefault();
+    ctrl.handleActionDown();
+  } else if ((e.code === 'KeyQ' || e.code === 'KeyW') && !e.repeat) {
+    e.preventDefault();
+    ctrl.triggerCounterPull();
+  } else if (
+    (e.code === 'KeyE' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') &&
+    !e.repeat
+  ) {
+    e.preventDefault();
+    ctrl.triggerFuryBurst();
+  } else if (e.code === 'KeyT' && !e.repeat && ctrl.phase === 'idle') {
+    e.preventDefault();
+    ctrl.advanceTimeAndTide();
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'Space' && !isTextInputElement(e.target)) {
+    ctrl.handleActionUp();
+  }
+});
+
+// ===== Delegated Input Handling (Sliders & Codex Search) =====
+
+function applyCodexSearchInput(inputEl: HTMLInputElement): void {
+  const selStart = inputEl.selectionStart ?? inputEl.value.length;
+  const selEnd = inputEl.selectionEnd ?? inputEl.value.length;
+  codexSearch = inputEl.value;
+  renderModal(false);
+  const restored = document.getElementById('codex-search-input') as HTMLInputElement | null;
+  if (restored) {
+    restored.focus();
+    try {
+      restored.setSelectionRange(selStart, selEnd);
+    } catch {
+      // ignore non-selectable inputs
+    }
+  }
+}
+
+root.addEventListener('compositionstart', (e) => {
+  if ((e.target as HTMLElement | null)?.id === 'codex-search-input') {
+    isCodexComposing = true;
+  }
+});
+
+root.addEventListener('compositionend', (e) => {
+  const target = e.target as HTMLInputElement | null;
+  if (target?.id === 'codex-search-input') {
+    isCodexComposing = false;
+    applyCodexSearchInput(target);
+  }
+});
+
+root.addEventListener('input', (e) => {
+  const target = e.target as HTMLInputElement | null;
+  if (!target) return;
+
+  if (target.id === 'setting-ambience-vol') {
+    const val = Math.max(0, Math.min(100, Number(target.value) || 0));
+    ctrl.updateSettings({ ambienceVolume: val / 100 });
+    const valEl = target.parentElement?.querySelector<HTMLElement>('.audio-slider-val');
+    if (valEl) valEl.textContent = `${Math.round(val)}%`;
+    return;
+  }
+
+  if (target.id === 'setting-sfx-vol') {
+    const val = Math.max(0, Math.min(100, Number(target.value) || 0));
+    ctrl.updateSettings({ sfxVolume: val / 100 });
+    const valEl = target.parentElement?.querySelector<HTMLElement>('.audio-slider-val');
+    if (valEl) valEl.textContent = `${Math.round(val)}%`;
+    return;
+  }
+
+  if (target.id === 'codex-search-input') {
+    if (isCodexComposing) {
+      codexSearch = target.value;
+      return;
+    }
+    applyCodexSearchInput(target);
+  }
+});
 
 // ===== Delegated Click Handling =====
 
 root.addEventListener('click', (e) => {
-  const target = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-action], [data-close-modal]');
+  const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(
+    '[data-action], [data-close-modal]'
+  );
   if (!target) return;
 
   if (target.dataset.closeModal === '1') {
-    // NEVER dismiss catch appraisal by frantic clicking on the backdrop while reeling!
-    if (activeModal === 'appraisal') return;
+    // Prevent accidental backdrop clicks from dismissing catch appraisal or intro
+    if (activeModal === 'appraisal' || activeModal === 'intro') return;
     if (e.target === target) {
       closeModal();
     }
@@ -756,22 +1112,48 @@ root.addEventListener('click', (e) => {
     case 'close-modal':
       closeModal();
       break;
+    case 'dismiss-intro':
+      ctrl.dismissIntro();
+      closeModal();
+      break;
     case 'open-modal': {
       const m = target.dataset.modal as ActiveModalType;
       activeModal = m;
       importPreview = null;
       importError = null;
       resetConfirming = false;
+      pendingTournamentResult = null;
       if (m === 'save') {
         refreshSaveExportCode();
       }
       renderModal(false);
       break;
     }
+    case 'open-career':
+      harborTab = 'career';
+      activeModal = 'harbor';
+      pendingTournamentResult = null;
+      renderModal(false);
+      break;
+    case 'open-tournaments':
+      harborTab = 'tournaments';
+      activeModal = 'harbor';
+      pendingTournamentResult = null;
+      renderModal(false);
+      break;
     case 'open-livewell-from-offline':
       pendingOffline = null;
       activeModal = 'livewell';
-      renderModal();
+      renderModal(false);
+      break;
+    case 'advance-time':
+      ctrl.advanceTimeAndTide();
+      break;
+    case 'counter-pull':
+      ctrl.triggerCounterPull();
+      break;
+    case 'fury-burst':
+      ctrl.triggerFuryBurst();
       break;
     case 'pick-sea':
     case 'switch-sea': {
@@ -806,6 +1188,7 @@ root.addEventListener('click', (e) => {
       break;
     case 'toggle-sound':
       ctrl.toggleSound();
+      if (activeModal === 'save') renderModal(true);
       break;
     case 'toggle-fullscreen':
       void toggleFullscreen();
@@ -834,28 +1217,46 @@ root.addEventListener('click', (e) => {
       ctrl.useOrBuyPotion(target.dataset.id as PotionId);
       if (activeModal === 'tackle' || activeModal === 'workshop') renderModal(true);
       break;
-    case 'fury-burst':
-      ctrl.triggerFuryBurst();
-      break;
     case 'hall-tab':
-      hallTab = target.dataset.tab as typeof hallTab;
+      hallTab = target.dataset.tab as HallTab;
+      renderModal(false);
+      break;
+    case 'codex-filter':
+      codexSeaFilter = (
+        target.dataset.sea ||
+        target.dataset.filter ||
+        target.dataset.id ||
+        'all'
+      ) as SeaId | 'all';
       renderModal(false);
       break;
     case 'workshop-tab':
-      workshopTab = target.dataset.tab as typeof workshopTab;
+      workshopTab = target.dataset.tab as WorkshopTab;
       renderModal(false);
       break;
     case 'loadout-slot':
-      workshopSlot = target.dataset.slot as typeof workshopSlot;
+      workshopSlot = target.dataset.slot as 'rod' | 'reel' | 'line' | 'charm';
       renderModal(true);
       break;
     case 'equip-gear':
-      ctrl.equipGear(target.dataset.slot as 'rod' | 'reel' | 'line' | 'charm', target.dataset.id!);
+      ctrl.equipGear(
+        target.dataset.slot as 'rod' | 'reel' | 'line' | 'charm',
+        target.dataset.id!
+      );
       if (activeModal === 'workshop') renderModal(true);
       break;
     case 'upgrade-gear':
-      ctrl.unlockOrUpgradeGear(target.dataset.slot as 'rod' | 'reel' | 'line' | 'charm', target.dataset.id!);
+      ctrl.unlockOrUpgradeGear(
+        target.dataset.slot as 'rod' | 'reel' | 'line' | 'charm',
+        target.dataset.id!
+      );
       if (activeModal === 'workshop') renderModal(true);
+      break;
+    case 'upgrade-boat':
+      if (target.dataset.id) {
+        ctrl.upgradeBoat(target.dataset.id as BoatUpgradeId);
+        renderModal(true);
+      }
       break;
     case 'open-chest': {
       const tier = target.dataset.tier as ChestTier;
@@ -864,13 +1265,86 @@ root.addEventListener('click', (e) => {
       if (rewards) {
         pendingChestResult = { tier, rewards };
         activeModal = 'chest_result';
-        renderModal();
+        renderModal(false);
+      }
+      break;
+    }
+    case 'harbor-tab':
+      harborTab = target.dataset.tab as HarborTab;
+      renderModal(false);
+      break;
+    case 'career-subtab': {
+      const nextSub = (target.dataset.sub || target.dataset.subtab || target.dataset.tab) as
+        | CareerSubTab
+        | undefined;
+      if (nextSub) {
+        careerSubTab = nextSub;
+        renderModal(false);
+      }
+      break;
+    }
+    case 'claim-contract':
+      if (target.dataset.id) {
+        ctrl.claimContract(target.dataset.id);
+        renderModal(true);
+      }
+      break;
+    case 'refresh-contracts':
+      ctrl.refreshContracts();
+      renderModal(true);
+      break;
+    case 'refresh-market':
+      ctrl.refreshMarketTrends(false);
+      renderModal(true);
+      break;
+    case 'start-tournament':
+      if (target.dataset.id && ctrl.startTournament(target.dataset.id)) {
+        closeModal();
+      }
+      break;
+    case 'abandon-tournament':
+      ctrl.abandonTournament();
+      renderModal(true);
+      break;
+    case 'allocate-mastery':
+      if (target.dataset.id) {
+        ctrl.allocateMasteryPerk(target.dataset.id as MasteryPerkId);
+        renderModal(true);
+      }
+      break;
+    case 'claim-achievement':
+      if (target.dataset.id) {
+        ctrl.claimAchievement(target.dataset.id);
+        renderModal(true);
+      }
+      break;
+    case 'open-bottle': {
+      const bottleId = target.dataset.id;
+      const entry = bottleId ? DRIFT_BOTTLE_MAP[bottleId] : undefined;
+      if (entry) {
+        bottleReturnToHarbor = activeModal === 'harbor';
+        pendingBottle = { entry, rewardCoins: 0, isNew: false };
+        activeModal = 'bottle_read';
+        renderModal(false);
+      }
+      break;
+    }
+    case 'toggle-setting': {
+      const key = (target.dataset.key || target.dataset.setting || target.dataset.id) as
+        | 'showSonar'
+        | 'reduceShake'
+        | 'reduceFlash'
+        | undefined;
+      if (key === 'showSonar' || key === 'reduceShake' || key === 'reduceFlash') {
+        ctrl.updateSettings({ [key]: !ctrl.state.settings[key] });
+        syncBodySettings();
+        renderModal(true);
       }
       break;
     }
     case 'settle-livewell':
       ctrl.settleLivewell();
-      renderModal();
+      renderModal(true);
       break;
     case 'export-livewell-poster':
       void openLivewellPoster();
@@ -881,8 +1355,10 @@ root.addEventListener('click', (e) => {
         ctrl.storeCatchToLivewell(pendingAppraisal.record);
         pendingAppraisal = null;
         activeModal = null;
-        renderModal(false);
-        renderHud();
+        if (!openQueuedTournamentIfAny()) {
+          renderModal(false);
+          renderHud();
+        }
       }
       break;
     case 'appraisal-sell':
@@ -891,8 +1367,10 @@ root.addEventListener('click', (e) => {
         ctrl.sellCatchRecord(pendingAppraisal.record);
         pendingAppraisal = null;
         activeModal = null;
-        renderModal(false);
-        renderHud();
+        if (!openQueuedTournamentIfAny()) {
+          renderModal(false);
+          renderHud();
+        }
       }
       break;
     case 'appraisal-mount':
@@ -903,6 +1381,7 @@ root.addEventListener('click', (e) => {
       }
       break;
     case 'appraisal-poster':
+      stopAppraisalAutoClose();
       if (pendingAppraisal) {
         const rec = pendingAppraisal.record;
         if (!rec.sold && !rec.inLivewell) {
@@ -922,11 +1401,14 @@ root.addEventListener('click', (e) => {
     }
     case 'remove-wall':
       ctrl.removeFromTrophyWall(target.dataset.uid!);
-      renderModal();
+      renderModal(true);
       break;
     case 'download-poster':
       if (pendingPoster) {
-        triggerDownloadDataUrl(pendingPoster.dataUrl, target.dataset.filename || 'trophy-angler.png');
+        triggerDownloadDataUrl(
+          pendingPoster.dataUrl,
+          target.dataset.filename || 'trophy-angler.png'
+        );
         showToast('记录图已开始下载。', 'gold');
       }
       break;
@@ -938,7 +1420,9 @@ root.addEventListener('click', (e) => {
         const prefixLabel = version === 2 ? 'ANGLER2:' : 'ANGLER1:';
         navigator.clipboard
           ?.writeText(code)
-          .then(() => showToast(`已复制 ${prefixLabel} 存档码（${code.length} 字符）到剪贴板。`, 'gold'))
+          .then(() =>
+            showToast(`已复制 ${prefixLabel} 存档码（${code.length} 字符）到剪贴板。`, 'gold')
+          )
           .catch(() => {
             const ta = document.getElementById('export-save-code') as HTMLTextAreaElement | null;
             if (ta) {
@@ -972,7 +1456,7 @@ root.addEventListener('click', (e) => {
           importPreview = res.state;
           importError = null;
         }
-        renderModal();
+        renderModal(true);
       });
       break;
     }
@@ -982,23 +1466,23 @@ root.addEventListener('click', (e) => {
         importPreview = null;
         importError = null;
         activeModal = null;
-        renderModal();
+        renderModal(false);
         showToast('存档导入成功，欢迎回到钓场。', 'gold');
       }
       break;
     case 'ask-reset':
       resetConfirming = true;
-      renderModal();
+      renderModal(true);
       break;
     case 'cancel-reset':
       resetConfirming = false;
-      renderModal();
+      renderModal(true);
       break;
     case 'confirm-reset':
       ctrl.replaceSaveState(createInitialSave());
       resetConfirming = false;
       activeModal = null;
-      renderModal();
+      renderModal(false);
       showToast('已重置为初始进度。', 'info');
       break;
   }
@@ -1019,8 +1503,14 @@ onFullscreenChange(() => {
   }
 });
 
+syncBodySettings();
 renderHud();
 ctrl.runStartupChecks();
+
+if (!ctrl.state.seenIntro && ctrl.state.totalCatches === 0 && !activeModal) {
+  activeModal = 'intro';
+  renderModal(false);
+}
 
 let lastTime = performance.now();
 function loop(now: number): void {
